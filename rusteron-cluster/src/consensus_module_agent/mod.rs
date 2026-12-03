@@ -31,6 +31,7 @@ use crate::consensus_adapter::{self, BackupResponse, BackupSnapshot, ConsensusMe
 use crate::consensus_module::context::{Config, SERVICE_ID};
 use crate::consensus_module_agent::ports::{Action, CounterId, Io, Offer, Ports, RecordingCounter, SubscriptionId};
 use crate::consensus_module_snapshot_taker::{self, Loaded, Loader};
+use crate::election::Election;
 use crate::ingress_adapter::{self, IngressMessage};
 use crate::log_publisher::{self, LogMessage};
 use crate::pending_service_message_tracker::{PendingServiceMessages, service_id_from_log_message};
@@ -38,29 +39,27 @@ use crate::service_proxy::{self, ServiceAck, ServiceAcks, ServiceMessage};
 use crate::session_manager::{self, IngressImage, SessionAction, SessionManager, Term};
 use crate::timer_service::Timers;
 
-mod election;
 mod peers;
 pub mod ports;
-mod standby_snapshot_replicator;
 
-pub use standby_snapshot_replicator::node_toggle;
+pub use crate::standby_snapshot_replicator::node_toggle;
 
 /// Aeron's null for ids and positions.
 pub const NULL_VALUE: i64 = -1;
-const NULL_POSITION: i64 = -1;
+pub(crate) const NULL_POSITION: i64 = -1;
 /// The slow tick: sessions, the control toggle, liveness.
-const SLOW_TICK_INTERVAL_NS: i64 = 10_000_000;
+pub(crate) const SLOW_TICK_INTERVAL_NS: i64 = 10_000_000;
 /// How many times the services' publication is offered a message.
-const SERVICE_SEND_ATTEMPTS: usize = 5;
+pub(crate) const SERVICE_SEND_ATTEMPTS: usize = 5;
 /// The ingress' fragment limit, a poll.
 pub const INGRESS_FRAGMENT_LIMIT: usize = 50;
 /// The log's fragment limit, a poll.
 pub const LOG_FRAGMENT_LIMIT: usize = 50;
 /// The consensus stream's fragment limit, a poll (Java's `ConsensusAdapter`).
 pub const CONSENSUS_FRAGMENT_LIMIT: usize = 10;
-const IPC_CHANNEL: &str = "aeron:ipc";
-const UDP_CHANNEL: &str = "aeron:udp";
-const SPY_PREFIX: &str = "aeron-spy:";
+pub(crate) const IPC_CHANNEL: &str = "aeron:ipc";
+pub(crate) const UDP_CHANNEL: &str = "aeron:udp";
+pub(crate) const SPY_PREFIX: &str = "aeron-spy:";
 
 /// `ConsensusModule.State`, as its counter shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +130,7 @@ pub enum Poll {
 
 /// What the module wants done because Java would have thrown.
 #[derive(Debug)]
-enum Fault {
+pub(crate) enum Fault {
     /// Recorded; inside an election, the election starts again.
     Error(String),
     /// As `Error`, recorded as a warning: what Java throws with the WARN
@@ -147,10 +146,10 @@ impl From<String> for Fault {
     }
 }
 
-type Outcome<T> = Result<T, Fault>;
+pub(crate) type Outcome<T> = Result<T, Fault>;
 
 /// The archive link, on the shell's ports.
-struct ArchiveLink<'a, P: Ports>(&'a mut P);
+pub(crate) struct ArchiveLink<'a, P: Ports>(&'a mut P);
 
 impl<P: Ports> Link for ArchiveLink<'_, P> {
     fn offer(&mut self, message: &[u8]) -> Offer {
@@ -173,24 +172,24 @@ impl<P: Ports> Link for ArchiveLink<'_, P> {
 /// An image the module reads: a snapshot's replay, the log's replay, the
 /// leader's log a follower follows.
 #[derive(Debug)]
-struct ImageReader {
-    subscription: SubscriptionId,
-    session_id: i32,
+pub(crate) struct ImageReader {
+    pub(crate) subscription: SubscriptionId,
+    pub(crate) session_id: i32,
     /// Its position, once its image is joined.
-    position: Option<i64>,
+    pub(crate) position: Option<i64>,
     /// Where the last whole message read ended, or where the image joined:
     /// the services' log position follows messages, so not past a term's
     /// padding frame nor inside a fragmented message, as `position` may be.
-    message_position: Option<i64>,
-    reassembler: Reassembler,
+    pub(crate) message_position: Option<i64>,
+    pub(crate) reassembler: Reassembler,
     /// Gone: its publication closed it, or it timed out.
-    closed: bool,
-    end_of_stream: bool,
-    term_buffer_length: i32,
+    pub(crate) closed: bool,
+    pub(crate) end_of_stream: bool,
+    pub(crate) term_buffer_length: i32,
 }
 
 impl ImageReader {
-    fn new(subscription: SubscriptionId, session_id: i32) -> Self {
+    pub(crate) fn new(subscription: SubscriptionId, session_id: i32) -> Self {
         Self {
             subscription,
             session_id,
@@ -206,15 +205,15 @@ impl ImageReader {
 
 /// An image on the follower's log subscription, available to join.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct LogImage {
-    session_id: i32,
-    join_position: i64,
-    term_buffer_length: i32,
+pub(crate) struct LogImage {
+    pub(crate) session_id: i32,
+    pub(crate) join_position: i64,
+    pub(crate) term_buffer_length: i32,
 }
 
 /// Recovery as the node starts (Java's `onStart`).
 #[derive(Debug)]
-enum Startup {
+pub(crate) enum Startup {
     ConnectArchive,
     /// Standbys' snapshots newer than the member's own, copied before the
     /// recovery plan is made.
@@ -230,24 +229,24 @@ enum Startup {
 }
 
 #[derive(Debug)]
-enum SnapshotLoad {
+pub(crate) enum SnapshotLoad {
     Replay { correlation_id: i64 },
     Read { reader: ImageReader, loader: Loader },
 }
 
 /// A replay of the local log to the services (Java's `LogReplay`).
 #[derive(Debug)]
-struct LogReplay {
-    start: i64,
-    stop: i64,
-    replay_session_id: i64,
+pub(crate) struct LogReplay {
+    pub(crate) start: i64,
+    pub(crate) stop: i64,
+    pub(crate) replay_session_id: i64,
     /// Whether the services were told to join the replay.
-    services_asked: bool,
-    step: ReplayStep,
+    pub(crate) services_asked: bool,
+    pub(crate) step: ReplayStep,
 }
 
 #[derive(Debug)]
-enum ReplayStep {
+pub(crate) enum ReplayStep {
     Replay {
         correlation_id: i64,
     },
@@ -265,7 +264,7 @@ enum ReplayStep {
 /// `tryJoinLogAsFollower`): recorded, its recording's counter found, the
 /// services told to join it and their acks awaited.
 #[derive(Debug)]
-enum JoinLog {
+pub(crate) enum JoinLog {
     StartRecording,
     AwaitCounter,
     AwaitServices,
@@ -275,19 +274,19 @@ enum JoinLog {
 /// again: the log's recording stopped and listed, its counter gone, the
 /// follower's log sockets closed.
 #[derive(Debug)]
-struct Prepare {
+pub(crate) struct Prepare {
     /// Where the log is rolled back to.
-    log_position: i64,
-    step: PrepareStep,
+    pub(crate) log_position: i64,
+    pub(crate) step: PrepareStep,
     /// The append position's counter as the recording was stopped.
-    counter: Option<RecordingCounter>,
-    sockets: Vec<SubscriptionId>,
+    pub(crate) counter: Option<RecordingCounter>,
+    pub(crate) sockets: Vec<SubscriptionId>,
     /// Whether anything was prepared: at a node's start nothing is.
-    ran: bool,
+    pub(crate) ran: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum PrepareStep {
+pub(crate) enum PrepareStep {
     /// The recording's stop position, asked again until it has one.
     StopPosition {
         correlation_id: Option<i64>,
@@ -304,85 +303,33 @@ enum PrepareStep {
 /// A follower's replication of the leader's recording into its own
 /// (Java's `RecordingReplication`).
 #[derive(Debug)]
-struct Replication {
-    correlation_id: i64,
+pub(crate) struct Replication {
+    pub(crate) correlation_id: i64,
     /// The archive's id for it, which its signals carry.
-    replication_id: Option<i64>,
-    stop_position: i64,
+    pub(crate) replication_id: Option<i64>,
+    pub(crate) stop_position: i64,
     /// The destination recording's counter, once it is extended.
-    counter: Option<RecordingCounter>,
-    recording_id: i64,
-    position: i64,
-    progress_deadline_ns: i64,
-    progress_check_deadline_ns: i64,
-    has_replication_ended: bool,
-    has_synced: bool,
-    has_stopped: bool,
-}
-
-/// An election, as Java's `Election` runs it for this node.
-#[derive(Debug)]
-struct Election {
-    state: ElectionState,
-    is_node_startup: bool,
-    is_first_init: bool,
-    is_extended_canvass: bool,
-    /// A leader that closed its log: not waited for in the canvass.
-    graceful_closed_leader_id: i32,
-    log_position: i64,
-    append_position: i64,
-    notified_commit_position: i64,
-    catchup_join_position: i64,
-    replication_leadership_term_id: i64,
-    replication_stop_position: i64,
-    replication_deadline_ns: i64,
-    /// Where the leader followed began its term, as its new term said.
-    leader_term_base_log_position: i64,
-    replication_term_base_log_position: i64,
-    leader_recording_id: i64,
-    log_leadership_term_id: i64,
-    initial_log_leadership_term_id: i64,
-    initial_term_base_log_position: i64,
-    initial_time_of_last_update_ns: i64,
-    leadership_term_id: i64,
-    candidate_term_id: i64,
-    time_of_last_state_change_ns: i64,
-    time_of_last_update_ns: i64,
-    time_of_last_commit_position_update_ns: i64,
-    nomination_deadline_ns: i64,
-    /// Before this the member does not stand: it has just taken a newer
-    /// term from a candidate it refused, and waits a canvass round for a
-    /// leader of that term to answer.
-    stand_not_before_ns: i64,
-    last_published_commit_position: i64,
-    last_published_append_position: i64,
-    log_session_id: Option<i32>,
-    is_leader_startup: bool,
-    /// The leader's index in the members, once known.
-    leader: Option<usize>,
-    /// When that leader was last heard from: its new term or commit position.
-    time_of_last_leader_message_ns: i64,
-    /// A replay given up and held until the services ack this position.
-    replay_drain: Option<i64>,
-    /// When the election last said it stalls.
-    time_of_last_stall_warning_ns: i64,
-    log_replay: Option<LogReplay>,
-    log_replication: Option<Replication>,
-    join_log: Option<JoinLog>,
-    prepare: Option<Prepare>,
+    pub(crate) counter: Option<RecordingCounter>,
+    pub(crate) recording_id: i64,
+    pub(crate) position: i64,
+    pub(crate) progress_deadline_ns: i64,
+    pub(crate) progress_check_deadline_ns: i64,
+    pub(crate) has_replication_ended: bool,
+    pub(crate) has_synced: bool,
+    pub(crate) has_stopped: bool,
 }
 
 /// The module's snapshot under way (Java's `takeSnapshot`).
 #[derive(Debug)]
-struct TakeSnapshot {
-    log_position: i64,
-    timestamp: i64,
-    acks: Vec<ServiceAck>,
-    step: SnapshotStep,
+pub(crate) struct TakeSnapshot {
+    pub(crate) log_position: i64,
+    pub(crate) timestamp: i64,
+    pub(crate) acks: Vec<ServiceAck>,
+    pub(crate) step: SnapshotStep,
 }
 
 #[derive(Debug)]
-enum SnapshotStep {
+pub(crate) enum SnapshotStep {
     /// A service failed to take its snapshot: none is taken.
     Incomplete,
     AddPublication,
@@ -404,14 +351,14 @@ enum SnapshotStep {
 
 /// A shutdown or abort under way (Java's `ClusterTermination`).
 #[derive(Debug)]
-struct ClusterTermination {
-    deadline_ns: i64,
-    is_awaiting_services: bool,
+pub(crate) struct ClusterTermination {
+    pub(crate) deadline_ns: i64,
+    pub(crate) is_awaiting_services: bool,
 }
 
 /// What the module waits on the archive for, by correlation id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Request {
+pub(crate) enum Request {
     /// A tryStop: whatever comes back is fine.
     TryStop,
     /// A recording started or extended for the log: its subscription.
@@ -439,85 +386,85 @@ enum Request {
 
 /// The consensus module.
 pub struct ConsensusModule {
-    config: Config,
-    members: Vec<ClusterMember>,
-    this: usize,
-    leader: usize,
-    ingress_endpoints: String,
-    state: ModuleState,
-    role: Role,
-    recording_log: RecordingLog,
-    node_state: NodeState,
-    archive: ClientSession,
-    sessions: SessionManager,
-    timers: Timers,
-    expired_timer_counts: HashMap<i64, i64>,
+    pub(crate) config: Config,
+    pub(crate) members: Vec<ClusterMember>,
+    pub(crate) this: usize,
+    pub(crate) leader: usize,
+    pub(crate) ingress_endpoints: String,
+    pub(crate) state: ModuleState,
+    pub(crate) role: Role,
+    pub(crate) recording_log: RecordingLog,
+    pub(crate) node_state: NodeState,
+    pub(crate) archive: ClientSession,
+    pub(crate) sessions: SessionManager,
+    pub(crate) timers: Timers,
+    pub(crate) expired_timer_counts: HashMap<i64, i64>,
     /// (append position, correlation id) of timers fired, not committed.
-    uncommitted_timers: VecDeque<(i64, i64)>,
+    pub(crate) uncommitted_timers: VecDeque<(i64, i64)>,
     /// (append position, state before) of actions appended, not committed.
-    uncommitted_previous_state: VecDeque<(i64, ModuleState)>,
-    trackers: Vec<PendingServiceMessages>,
-    service_acks: ServiceAcks,
-    service_ack_id: i64,
-    expected_ack_position: i64,
-    service_client_ids: Vec<i64>,
+    pub(crate) uncommitted_previous_state: VecDeque<(i64, ModuleState)>,
+    pub(crate) trackers: Vec<PendingServiceMessages>,
+    pub(crate) service_acks: ServiceAcks,
+    pub(crate) service_ack_id: i64,
+    pub(crate) expected_ack_position: i64,
+    pub(crate) service_client_ids: Vec<i64>,
 
-    leadership_term_id: i64,
-    commit_position: i64,
-    notified_commit_position: i64,
-    last_quorum_backtrack_commit_position: i64,
-    log_recording_id: i64,
-    log_subscription_id: i64,
-    log_recording_stop_position: i64,
-    log_session_id: Option<i32>,
-    log_publication_channel_tag: i64,
-    append_counter: Option<RecordingCounter>,
-    recovery_plan: Option<RecoveryPlan>,
+    pub(crate) leadership_term_id: i64,
+    pub(crate) commit_position: i64,
+    pub(crate) notified_commit_position: i64,
+    pub(crate) last_quorum_backtrack_commit_position: i64,
+    pub(crate) log_recording_id: i64,
+    pub(crate) log_subscription_id: i64,
+    pub(crate) log_recording_stop_position: i64,
+    pub(crate) log_session_id: Option<i32>,
+    pub(crate) log_publication_channel_tag: i64,
+    pub(crate) append_counter: Option<RecordingCounter>,
+    pub(crate) recovery_plan: Option<RecoveryPlan>,
 
-    cluster_time: i64,
-    now_ns: i64,
-    slow_tick_deadline_ns: i64,
-    time_of_last_log_update_ns: i64,
+    pub(crate) cluster_time: i64,
+    pub(crate) now_ns: i64,
+    pub(crate) slow_tick_deadline_ns: i64,
+    pub(crate) time_of_last_log_update_ns: i64,
 
-    startup: Option<Startup>,
-    election: Option<Election>,
-    take_snapshot: Option<TakeSnapshot>,
-    termination: Option<ClusterTermination>,
-    termination_position: i64,
-    termination_leadership_term_id: i64,
+    pub(crate) startup: Option<Startup>,
+    pub(crate) election: Option<Election>,
+    pub(crate) take_snapshot: Option<TakeSnapshot>,
+    pub(crate) termination: Option<ClusterTermination>,
+    pub(crate) termination_position: i64,
+    pub(crate) termination_leadership_term_id: i64,
 
-    requests: HashMap<i64, Request>,
-    ingress: Option<SubscriptionId>,
-    ingress_reassemblers: HashMap<i32, Reassembler>,
-    consensus: Option<SubscriptionId>,
-    consensus_reassemblers: HashMap<i32, Reassembler>,
+    pub(crate) requests: HashMap<i64, Request>,
+    pub(crate) ingress: Option<SubscriptionId>,
+    pub(crate) ingress_reassemblers: HashMap<i32, Reassembler>,
+    pub(crate) consensus: Option<SubscriptionId>,
+    pub(crate) consensus_reassemblers: HashMap<i32, Reassembler>,
     /// Each consensus image's source, as a backup's session names it.
-    consensus_sources: HashMap<i32, String>,
+    pub(crate) consensus_sources: HashMap<i32, String>,
     /// Standbys' notices filed in the recording log.
-    standby_snapshots_received: i64,
+    pub(crate) standby_snapshots_received: i64,
     /// The log's image as the module reads it (Java's `LogAdapter`): a
     /// replay, or the leader's log a follower follows.
-    reader: Option<ImageReader>,
+    pub(crate) reader: Option<ImageReader>,
     /// Where the log's image was when it went.
-    log_adapter_position: i64,
+    pub(crate) log_adapter_position: i64,
     /// A follower's log subscription, its channel, and the images on it.
-    log_subscription: Option<SubscriptionId>,
-    log_subscription_channel: String,
-    log_subscription_images: Vec<LogImage>,
-    live_log_destination: Option<String>,
-    catchup_log_destination: Option<String>,
-    time_of_last_leader_update_ns: i64,
-    time_of_last_append_position_update_ns: i64,
-    time_of_last_append_position_send_ns: i64,
-    last_append_position: i64,
-    random_state: u64,
-    next_subscription: u64,
-    snapshot_count: i64,
+    pub(crate) log_subscription: Option<SubscriptionId>,
+    pub(crate) log_subscription_channel: String,
+    pub(crate) log_subscription_images: Vec<LogImage>,
+    pub(crate) live_log_destination: Option<String>,
+    pub(crate) catchup_log_destination: Option<String>,
+    pub(crate) time_of_last_leader_update_ns: i64,
+    pub(crate) time_of_last_append_position_update_ns: i64,
+    pub(crate) time_of_last_append_position_send_ns: i64,
+    pub(crate) last_append_position: i64,
+    pub(crate) random_state: u64,
+    pub(crate) next_subscription: u64,
+    pub(crate) snapshot_count: i64,
     /// Standbys' snapshots being copied, at a start or on the node toggle.
-    standby_replication: Option<standby_snapshot_replicator::StandbyReplication>,
-    election_count: i64,
-    terminated: bool,
-    actions: VecDeque<Action>,
+    pub(crate) standby_replication: Option<crate::standby_snapshot_replicator::StandbyReplication>,
+    pub(crate) election_count: i64,
+    pub(crate) terminated: bool,
+    pub(crate) actions: VecDeque<Action>,
 }
 
 impl ConsensusModule {
@@ -717,7 +664,7 @@ impl ConsensusModule {
     /// How far the log's image is read: a snapshot to its end, a replay to
     /// its stop, a follower's log to the commit position the leader
     /// notified and its own recording reached.
-    fn log_poll_limit(&self, ports: &impl Ports) -> Option<i64> {
+    pub(crate) fn log_poll_limit(&self, ports: &impl Ports) -> Option<i64> {
         if self.startup.is_some() {
             return Some(i64::MAX);
         }
@@ -771,7 +718,7 @@ impl ConsensusModule {
         work
     }
 
-    fn work(&mut self, ports: &mut impl Ports, work: &mut usize) -> Outcome<()> {
+    pub(crate) fn work(&mut self, ports: &mut impl Ports, work: &mut usize) -> Outcome<()> {
         // Java's `pollArchiveEvents`, from its slow tick, its idle and an
         // election's log replication: the local archive's responses gone,
         // the node ends. It would no longer record its log.
@@ -807,7 +754,7 @@ impl ConsensusModule {
     /// Java's `doWork` catch: an error inside an election starts it again;
     /// outside, it is recorded and the module goes on; the archive's storage
     /// full ends the node.
-    fn handle(&mut self, result: Outcome<()>, ports: &mut impl Ports) {
+    pub(crate) fn handle(&mut self, result: Outcome<()>, ports: &mut impl Ports) {
         let (warn, message) = match result {
             Ok(()) => return,
             Err(Fault::Terminate(reason)) => {
@@ -832,41 +779,41 @@ impl ConsensusModule {
         }
     }
 
-    fn error(&mut self, message: String) {
+    pub(crate) fn error(&mut self, message: String) {
         self.actions.push_back(Action::Error { warn: false, message });
     }
 
     /// What Java records with the WARN category, a `ClusterEvent` mostly.
-    fn warn(&mut self, message: String) {
+    pub(crate) fn warn(&mut self, message: String) {
         self.actions.push_back(Action::Error { warn: true, message });
     }
 
-    fn set_state(&mut self, state: ModuleState, ports: &mut impl Ports) {
+    pub(crate) fn set_state(&mut self, state: ModuleState, ports: &mut impl Ports) {
         if state != self.state {
             self.state = state;
             ports.set_counter(CounterId::ModuleState, state as i64);
         }
     }
 
-    fn set_role(&mut self, role: Role, ports: &mut impl Ports) {
+    pub(crate) fn set_role(&mut self, role: Role, ports: &mut impl Ports) {
         if role != self.role {
             self.role = role;
             ports.set_counter(CounterId::NodeRole, role as i64);
         }
     }
 
-    fn set_leadership_term_id(&mut self, leadership_term_id: i64, ports: &mut impl Ports) {
+    pub(crate) fn set_leadership_term_id(&mut self, leadership_term_id: i64, ports: &mut impl Ports) {
         self.leadership_term_id = leadership_term_id;
         ports.set_counter(CounterId::LeadershipTermId, leadership_term_id);
     }
 
-    fn set_commit_position(&mut self, position: i64, ports: &mut impl Ports) {
+    pub(crate) fn set_commit_position(&mut self, position: i64, ports: &mut impl Ports) {
         self.commit_position = position;
         ports.set_counter(CounterId::CommitPosition, position);
     }
 
     /// Java's `proposeMaxRelease`: the commit position only rises.
-    fn propose_commit_position(&mut self, position: i64, ports: &mut impl Ports) -> bool {
+    pub(crate) fn propose_commit_position(&mut self, position: i64, ports: &mut impl Ports) -> bool {
         if position > self.commit_position {
             self.set_commit_position(position, ports);
             return true;
@@ -874,11 +821,11 @@ impl ConsensusModule {
         false
     }
 
-    fn timestamp(&self) -> i64 {
+    pub(crate) fn timestamp(&self) -> i64 {
         self.cluster_time
     }
 
-    fn term(&self) -> Term {
+    pub(crate) fn term(&self) -> Term {
         Term {
             leadership_term_id: self.leadership_term_id,
             leader_member_id: self.members[self.leader].id,
@@ -887,7 +834,7 @@ impl ConsensusModule {
         }
     }
 
-    fn new_subscription(&mut self, channel: String, stream_id: i32) -> SubscriptionId {
+    pub(crate) fn new_subscription(&mut self, channel: String, stream_id: i32) -> SubscriptionId {
         let subscription = SubscriptionId(self.next_subscription);
         self.next_subscription += 1;
         self.actions.push_back(Action::AddSubscription {
@@ -898,7 +845,7 @@ impl ConsensusModule {
         subscription
     }
 
-    fn archive_request(
+    pub(crate) fn archive_request(
         &mut self,
         ports: &mut impl Ports,
         request: archive::Request,
@@ -914,13 +861,13 @@ impl ConsensusModule {
         Ok(correlation_id)
     }
 
-    fn offer_service(&mut self, ports: &mut impl Ports, message: &[u8]) -> bool {
+    pub(crate) fn offer_service(&mut self, ports: &mut impl Ports, message: &[u8]) -> bool {
         (0..SERVICE_SEND_ATTEMPTS).any(|_| ports.offer_service(message) == Offer::Sent)
     }
 
     // ---------------------------------------------------------------- startup
 
-    fn startup_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn startup_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         match self.startup.as_mut().expect("starting") {
             Startup::ConnectArchive
             | Startup::ListLogRecording { .. }
@@ -967,7 +914,7 @@ impl ConsensusModule {
 
     /// The archive connected: the last term's recording stopped in case it
     /// still records, then the recovery plan.
-    fn on_archive_connected(&mut self, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_archive_connected(&mut self, ports: &mut impl Ports) -> Outcome<()> {
         let last = self.recording_log.find_last_term_recording_id();
         if last != NULL_VALUE {
             self.archive_request(
@@ -984,7 +931,7 @@ impl ConsensusModule {
     }
 
     /// The recovery plan, once its log recording is listed.
-    fn plan_recovery(&mut self, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn plan_recovery(&mut self, ports: &mut impl Ports) -> Outcome<()> {
         match self.recording_log.plan_recording_id(self.log_recording_id) {
             Some(recording_id) => {
                 let correlation_id =
@@ -997,7 +944,7 @@ impl ConsensusModule {
     }
 
     /// Java's `recoverFromSnapshotAndLog`, the plan made.
-    fn on_recovery_plan(&mut self, extent: Option<RecordingExtent>, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_recovery_plan(&mut self, extent: Option<RecordingExtent>, ports: &mut impl Ports) -> Outcome<()> {
         let plan = self
             .recording_log
             .create_recovery_plan(self.config.service_count as i32, self.log_recording_id, extent)
@@ -1030,7 +977,7 @@ impl ConsensusModule {
     }
 
     /// The module's snapshot replayed to its END: its state taken.
-    fn on_snapshot_loaded(&mut self, snapshot: Snapshot, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_snapshot_loaded(&mut self, snapshot: Snapshot, ports: &mut impl Ports) -> Outcome<()> {
         for tracker in &mut self.trackers {
             tracker.verify().map_err(|e| Fault::Terminate(e.to_string()))?;
             tracker.reset();
@@ -1042,7 +989,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn apply_loaded(&mut self, loaded: Loaded) -> Outcome<()> {
+    pub(crate) fn apply_loaded(&mut self, loaded: Loaded) -> Outcome<()> {
         match loaded {
             Loaded::Begin { app_version, time_unit } => {
                 if (app_version >> 16) != (self.config.app_version >> 16) {
@@ -1122,7 +1069,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- archive
 
-    fn drain_archive_events(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn drain_archive_events(&mut self, ports: &mut impl Ports) {
         while let Some(event) = self.archive.poll_event() {
             let result = self.on_archive_event(event, ports);
             self.handle(result, ports);
@@ -1136,7 +1083,7 @@ impl ConsensusModule {
         self.actions.extend(self.sessions.take_actions());
     }
 
-    fn on_archive_event(&mut self, event: ArchiveEvent, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_archive_event(&mut self, event: ArchiveEvent, ports: &mut impl Ports) -> Outcome<()> {
         match event {
             ArchiveEvent::Connected { .. } => {
                 if matches!(self.startup, Some(Startup::ConnectArchive)) {
@@ -1233,7 +1180,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn on_descriptor(&mut self, correlation_id: i64, d: &Descriptor, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_descriptor(&mut self, correlation_id: i64, d: &Descriptor, ports: &mut impl Ports) -> Outcome<()> {
         let extent = RecordingExtent {
             start_position: d.start_position,
             stop_position: d.stop_position,
@@ -1263,7 +1210,12 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn on_archive_ok(&mut self, correlation_id: i64, relevant_id: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_archive_ok(
+        &mut self,
+        correlation_id: i64,
+        relevant_id: i64,
+        ports: &mut impl Ports,
+    ) -> Outcome<()> {
         if let Some(Startup::LoadSnapshot(SnapshotLoad::Replay { correlation_id: c })) = self.startup
             && c == correlation_id
         {
@@ -1363,7 +1315,7 @@ impl ConsensusModule {
         }
     }
 
-    fn image_fragment(
+    pub(crate) fn image_fragment(
         &mut self,
         subscription: SubscriptionId,
         fragment: Fragment<'_>,
@@ -1444,7 +1396,7 @@ impl ConsensusModule {
     }
 
     /// A message of the log, replayed or followed (Java's `LogAdapter`).
-    fn on_log_message(&mut self, message: &[u8], position: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn on_log_message(&mut self, message: &[u8], position: i64, ports: &mut impl Ports) -> Outcome<()> {
         match log_publisher::decode(message)? {
             LogMessage::SessionMessage {
                 cluster_session_id,
@@ -1549,7 +1501,7 @@ impl ConsensusModule {
         self.actions.extend(self.sessions.take_actions());
     }
 
-    fn io(&mut self, io: Io, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn io(&mut self, io: Io, ports: &mut impl Ports) -> Outcome<()> {
         match io {
             Io::EgressAdded { egress, result } => self.sessions.on_egress_added(egress, &result, self.now_ns),
             Io::LogPublicationAdded { session_id } => {
@@ -1650,7 +1602,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn on_image_available(
+    pub(crate) fn on_image_available(
         &mut self,
         subscription: SubscriptionId,
         session_id: i32,
@@ -1710,7 +1662,7 @@ impl ConsensusModule {
         self.actions.extend(self.sessions.take_actions());
     }
 
-    fn service_message(&mut self, message: ServiceMessage, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn service_message(&mut self, message: ServiceMessage, ports: &mut impl Ports) -> Outcome<()> {
         match message {
             ServiceMessage::Message {
                 service_id,
@@ -1774,7 +1726,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn on_schedule_timer(&mut self, correlation_id: i64, deadline: i64) {
+    pub(crate) fn on_schedule_timer(&mut self, correlation_id: i64, deadline: i64) {
         match self.expired_timer_counts.get_mut(&correlation_id) {
             Some(count) if *count > 0 => {
                 *count -= 1;
@@ -1786,7 +1738,7 @@ impl ConsensusModule {
         }
     }
 
-    fn on_service_ack(
+    pub(crate) fn on_service_ack(
         &mut self,
         log_position: i64,
         timestamp: i64,
@@ -1850,7 +1802,7 @@ impl ConsensusModule {
     }
 
     /// Whether a join of the log waits for the services' acks.
-    fn awaiting_services(&self) -> bool {
+    pub(crate) fn awaiting_services(&self) -> bool {
         matches!(
             &self.election,
             Some(Election {
@@ -1869,7 +1821,7 @@ impl ConsensusModule {
     /// Java's `awaitServicesReady`: the services told to join a log, then
     /// their acks awaited.
     #[allow(clippy::too_many_arguments)]
-    fn join_services(
+    pub(crate) fn join_services(
         &mut self,
         ports: &mut impl Ports,
         channel: &str,
@@ -1901,7 +1853,7 @@ impl ConsensusModule {
     }
 
     /// Whether the services acked the join of a log: their acks taken.
-    fn services_joined(&mut self, log_position: i64) -> Outcome<bool> {
+    pub(crate) fn services_joined(&mut self, log_position: i64) -> Outcome<bool> {
         if self.config.service_count == 0 {
             return Ok(true);
         }
@@ -1949,7 +1901,12 @@ impl ConsensusModule {
         action
     }
 
-    fn ingress_message(&mut self, message: &[u8], image: &IngressImage, ports: &mut impl Ports) -> Outcome<PollAction> {
+    pub(crate) fn ingress_message(
+        &mut self,
+        message: &[u8],
+        image: &IngressImage,
+        ports: &mut impl Ports,
+    ) -> Outcome<PollAction> {
         let is_leader = self.role == Role::Leader;
         match ingress_adapter::decode(message)? {
             IngressMessage::Message {
@@ -2033,7 +1990,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- the leader's work
 
-    fn slow_tick_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn slow_tick_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let mut work = 0;
         if self.state == ModuleState::Closed {
             // Java's `unexpectedTermination`, no error recorded: what closed
@@ -2091,7 +2048,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn consensus_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn consensus_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let mut work = 0;
         if self.standby_replication.is_some() {
             let (copied, done) = self.standby_replication_work(ports);
@@ -2140,7 +2097,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn poll_timers(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn poll_timers(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let term_id = self.leadership_term_id;
         let timestamp = self.timestamp();
         let mut appended = Vec::new();
@@ -2168,7 +2125,7 @@ impl ConsensusModule {
 
     /// Java's `updateLeaderPosition`: the quorum's position, bounded by the
     /// leader's own recording, becomes the commit position.
-    fn update_leader_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn update_leader_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let Some(counter) = self.append_counter else {
             return Ok(0);
         };
@@ -2179,7 +2136,7 @@ impl ConsensusModule {
 
     /// Raft's commit rule: a majority's position in this leader's log, each
     /// member counting only as far as its log is known to be the leader's.
-    fn quorum_position_bounded_by_leader_log(&self, append_position: i64) -> i64 {
+    pub(crate) fn quorum_position_bounded_by_leader_log(&self, append_position: i64) -> i64 {
         let timeout_ns = self.config.leader_heartbeat_timeout_ns;
         cluster_member::quorum_position(&self.members, self.now_ns, timeout_ns, |i, member| {
             if i == self.this {
@@ -2194,7 +2151,7 @@ impl ConsensusModule {
     /// The terms of this member's log that hold entries, in order. Java's
     /// recording log also has a term it skipped, filled in as an empty one
     /// where the next began: none of that term's entries is in this log.
-    fn terms_with_entries(&self) -> impl Iterator<Item = &crate::recording_log::Entry> {
+    pub(crate) fn terms_with_entries(&self) -> impl Iterator<Item = &crate::recording_log::Entry> {
         self.recording_log.entries().iter().filter(|e| {
             e.is_valid
                 && e.entry_type == crate::recording_log::ENTRY_TYPE_TERM
@@ -2210,7 +2167,7 @@ impl ConsensusModule {
     /// term's entries, and goes on from them as if they were the leader's. An
     /// empty term begins where the next one with entries does, so naming
     /// that one instead moves the member as far.
-    fn matching_term(&self, log_leadership_term_id: i64) -> (i64, Option<crate::recording_log::Entry>) {
+    pub(crate) fn matching_term(&self, log_leadership_term_id: i64) -> (i64, Option<crate::recording_log::Entry>) {
         let matching = self
             .terms_with_entries()
             .filter(|e| e.leadership_term_id <= log_leadership_term_id)
@@ -2230,7 +2187,7 @@ impl ConsensusModule {
     /// since a term's entries come from its one leader. Of any other, nothing.
     /// Java counts any position, so a canvassing member's log gone another
     /// way can commit entries it does not hold.
-    fn matched_position(&self, member: &ClusterMember) -> i64 {
+    pub(crate) fn matched_position(&self, member: &ClusterMember) -> i64 {
         let term = self
             .election
             .as_ref()
@@ -2257,7 +2214,7 @@ impl ConsensusModule {
         member.log_position.min(end)
     }
 
-    fn update_leader_position_to(
+    pub(crate) fn update_leader_position_to(
         &mut self,
         append_position: i64,
         quorum: i64,
@@ -2284,7 +2241,7 @@ impl ConsensusModule {
         Ok(0)
     }
 
-    fn sweep_uncommitted_entries_to(&mut self, commit_position: i64) {
+    pub(crate) fn sweep_uncommitted_entries_to(&mut self, commit_position: i64) {
         for tracker in &mut self.trackers {
             tracker.sweep_leader_messages(commit_position);
         }
@@ -2305,7 +2262,7 @@ impl ConsensusModule {
         }
     }
 
-    fn append_action(&mut self, action: ClusterAction, flags: i32, ports: &mut impl Ports) -> Outcome<bool> {
+    pub(crate) fn append_action(&mut self, action: ClusterAction, flags: i32, ports: &mut impl Ports) -> Outcome<bool> {
         let log_position = log_publisher::position_after_in_term(
             ports.log_position(),
             ports.log_term_length(),
@@ -2325,7 +2282,7 @@ impl ConsensusModule {
     /// Where this term began: its entry in the recording log, else the
     /// recovery plan's last term's, as Java's `termBaseLogPosition()` has it
     /// for a cluster action's and a snapshot's metadata (1.54.1).
-    fn term_base_log_position(&self) -> i64 {
+    pub(crate) fn term_base_log_position(&self) -> i64 {
         self.recording_log
             .find_term_entry(self.leadership_term_id)
             .map(|e| e.term_base_log_position)
@@ -2333,7 +2290,7 @@ impl ConsensusModule {
             .unwrap_or(NULL_VALUE)
     }
 
-    fn check_cluster_control_toggle(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn check_cluster_control_toggle(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         match self.state {
             ModuleState::Active => {
                 match ports.control_toggle() {
@@ -2420,7 +2377,7 @@ impl ConsensusModule {
 
     /// Java's `snapshotOnServiceAck`: the module's snapshot taken once
     /// every service named its own.
-    fn snapshot_on_service_ack(&mut self, log_position: i64, timestamp: i64, acks: Vec<ServiceAck>) {
+    pub(crate) fn snapshot_on_service_ack(&mut self, log_position: i64, timestamp: i64, acks: Vec<ServiceAck>) {
         let mut complete = true;
         for (service_id, ack) in acks.iter().enumerate().rev() {
             if ack.relevant_id == NULL_VALUE {
@@ -2445,7 +2402,7 @@ impl ConsensusModule {
         }
     }
 
-    fn snapshot_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn snapshot_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let Some(take) = self.take_snapshot.as_mut() else {
             return Ok(0);
         };
@@ -2542,7 +2499,12 @@ impl ConsensusModule {
 
     /// The snapshot recorded: its entries, the services' then the module's,
     /// in the recording log.
-    fn record_snapshot(&mut self, take: &TakeSnapshot, recording_id: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn record_snapshot(
+        &mut self,
+        take: &TakeSnapshot,
+        recording_id: i64,
+        ports: &mut impl Ports,
+    ) -> Outcome<()> {
         let term = self.leadership_term_id;
         let base = self
             .recording_log
@@ -2572,7 +2534,7 @@ impl ConsensusModule {
     }
 
     /// After a snapshot, taken or not: termination if one waits, else active again.
-    fn after_snapshot(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn after_snapshot(&mut self, ports: &mut impl Ports) {
         self.sessions.update_time_of_last_activity(self.now_ns);
         if self.termination.is_some() {
             if self.config.service_count > 0 {
@@ -2593,14 +2555,14 @@ impl ConsensusModule {
         }
     }
 
-    fn flush_recording_log(&mut self, sync: bool) {
+    pub(crate) fn flush_recording_log(&mut self, sync: bool) {
         let writes = self.recording_log.take_writes();
         if !writes.is_empty() || sync {
             self.actions.push_back(Action::WriteRecordingLog { writes, sync });
         }
     }
 
-    fn commit_log_position(&mut self, leadership_term_id: i64, position: i64) -> Outcome<()> {
+    pub(crate) fn commit_log_position(&mut self, leadership_term_id: i64, position: i64) -> Outcome<()> {
         self.recording_log
             .commit_log_position(leadership_term_id, position)
             .map_err(|e| e.to_string())?;
@@ -2609,7 +2571,7 @@ impl ConsensusModule {
     }
 
     /// The recovery plan made again, from the archive's listing of the log's recording.
-    fn refresh_recovery_plan(&mut self, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn refresh_recovery_plan(&mut self, ports: &mut impl Ports) -> Outcome<()> {
         if let Some(recording_id) = self.recording_log.plan_recording_id(self.log_recording_id) {
             self.archive_request(
                 ports,
@@ -2624,7 +2586,7 @@ impl ConsensusModule {
 
     /// A shutdown or abort on the leader: every other member told where the
     /// log ends.
-    fn start_termination(&mut self, position: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn start_termination(&mut self, position: i64, ports: &mut impl Ports) -> Outcome<()> {
         self.termination = Some(ClusterTermination {
             deadline_ns: self.now_ns + self.config.termination_timeout_ns,
             is_awaiting_services: true,
@@ -2635,21 +2597,21 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn can_terminate(&self, termination: &ClusterTermination, now_ns: i64) -> bool {
+    pub(crate) fn can_terminate(&self, termination: &ClusterTermination, now_ns: i64) -> bool {
         if termination.is_awaiting_services {
             return false;
         }
         self.members.iter().all(|m| m.is_leader || m.has_terminated) || now_ns >= termination.deadline_ns
     }
 
-    fn send_termination_position(&mut self, position: i64, ack_required: bool, ports: &mut impl Ports) {
+    pub(crate) fn send_termination_position(&mut self, position: i64, ack_required: bool, ports: &mut impl Ports) {
         let message = service_proxy::termination_position(position, ack_required);
         if !self.offer_service(ports, &message) {
             self.warn("failed to send service termination position".into());
         }
     }
 
-    fn do_termination(&mut self, log_position: i64, ports: &mut impl Ports) {
+    pub(crate) fn do_termination(&mut self, log_position: i64, ports: &mut impl Ports) {
         let now_ns = self.now_ns;
         match self.termination.as_ref() {
             None => {
@@ -2687,7 +2649,7 @@ impl ConsensusModule {
         }
     }
 
-    fn try_stop_log_recording(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn try_stop_log_recording(&mut self, ports: &mut impl Ports) {
         self.append_counter = None;
         if !self.archive.is_connected() {
             return;
@@ -2706,14 +2668,14 @@ impl ConsensusModule {
         self.archive.do_work(&mut ArchiveLink(ports));
     }
 
-    fn close_and_terminate(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn close_and_terminate(&mut self, ports: &mut impl Ports) {
         self.try_stop_log_recording(ports);
         self.set_state(ModuleState::Closed, ports);
         self.terminated = true;
         self.actions.push_back(Action::Terminate { expected: true });
     }
 
-    fn unexpected_termination(&mut self, reason: &str, ports: &mut impl Ports) {
+    pub(crate) fn unexpected_termination(&mut self, reason: &str, ports: &mut impl Ports) {
         if self.terminated {
             return;
         }
@@ -2747,7 +2709,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- the log
 
-    fn stop_replay(&mut self, replay: LogReplay, ports: &mut impl Ports) {
+    pub(crate) fn stop_replay(&mut self, replay: LogReplay, ports: &mut impl Ports) {
         if replay.replay_session_id != NULL_VALUE {
             let replay_session_id = replay.replay_session_id;
             let _ = self.archive_request(
@@ -2770,7 +2732,7 @@ impl ConsensusModule {
     }
 
     /// The position the log's image reached (Java's `LogAdapter.position`).
-    fn log_adapter_position(&self) -> i64 {
+    pub(crate) fn log_adapter_position(&self) -> i64 {
         self.reader
             .as_ref()
             .and_then(|r| r.position)
@@ -2779,7 +2741,7 @@ impl ConsensusModule {
 
     /// Java's `addLogPublication`: the leader's log publication, tagged,
     /// from where the log is.
-    fn add_log_publication(&mut self, append_position: i64, ports: &mut impl Ports) {
+    pub(crate) fn add_log_publication(&mut self, append_position: i64, ports: &mut impl Ports) {
         let publication_tag = ports.next_correlation_id();
         self.log_publication_channel_tag = ports.next_correlation_id();
         let mut uri = ChannelUri::parse(&self.config.log_channel)
@@ -2827,15 +2789,17 @@ impl ConsensusModule {
         if self.config.is_log_mdc() {
             for i in 0..self.members.len() {
                 if i != self.this {
-                    let destination =
-                        election::create_destination_uri(&self.config.log_channel, &self.members[i].log_endpoint);
+                    let destination = crate::election::create_destination_uri(
+                        &self.config.log_channel,
+                        &self.members[i].log_endpoint,
+                    );
                     self.actions.push_back(Action::AddLogDestination { destination });
                 }
             }
         }
     }
 
-    fn restore_uncommitted_entries(&mut self, commit_position: i64, ports: &mut impl Ports) {
+    pub(crate) fn restore_uncommitted_entries(&mut self, commit_position: i64, ports: &mut impl Ports) {
         for &(position, correlation_id) in &self.uncommitted_timers {
             if position > commit_position {
                 self.timers.schedule(correlation_id, 0);
@@ -2863,7 +2827,7 @@ impl ConsensusModule {
 }
 
 /// `ChannelUri.addSessionId`.
-fn add_session_id(channel: &str, session_id: i32) -> String {
+pub(crate) fn add_session_id(channel: &str, session_id: i32) -> String {
     match ChannelUri::parse(channel) {
         Ok(mut uri) => {
             uri.put("session-id", &session_id.to_string());
@@ -2874,7 +2838,11 @@ fn add_session_id(channel: &str, session_id: i32) -> String {
 }
 
 /// The recovery state counter's key and label (Java's `addRecoveryStateCounter`).
-fn recovery_state_counter(plan: &RecoveryPlan, leadership_term_id: i64, cluster_id: i32) -> (Vec<u8>, String) {
+pub(crate) fn recovery_state_counter(
+    plan: &RecoveryPlan,
+    leadership_term_id: i64,
+    cluster_id: i32,
+) -> (Vec<u8>, String) {
     let state = match plan.snapshots.first() {
         Some(snapshot) => {
             let mut ids = vec![NULL_VALUE; plan.snapshots.len() - 1];

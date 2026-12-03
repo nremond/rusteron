@@ -9,8 +9,14 @@
 
 use crate::recording_log::Entry;
 
-use super::election::create_destination_uri;
-use super::*;
+use crate::election::create_destination_uri;
+use std::collections::VecDeque;
+
+use rusteron_archive::client::aeron_archive as archive;
+use rusteron_archive::control_session_adapter::Signal;
+
+use crate::consensus_module_agent::ports::{CounterId, Ports};
+use crate::consensus_module_agent::*;
 
 /// The node control toggle's states (Java's `NodeControl.ToggleState`).
 pub mod node_toggle {
@@ -21,34 +27,34 @@ pub mod node_toggle {
 
 /// A standby's set being copied.
 #[derive(Debug)]
-struct SetCopy {
-    endpoint: String,
+pub(crate) struct SetCopy {
+    pub(crate) endpoint: String,
     /// The standby's entries, as the recording log lists them from its end.
-    entries: Vec<Entry>,
+    pub(crate) entries: Vec<Entry>,
     /// The local recordings of the entries copied so far, in order.
-    copied: Vec<i64>,
-    replication: Option<Replication>,
+    pub(crate) copied: Vec<i64>,
+    pub(crate) replication: Option<Replication>,
 }
 
 #[derive(Debug)]
-pub(super) struct StandbyReplication {
+pub(crate) struct StandbyReplication {
     /// The sets not tried yet, newest position first.
-    sets: VecDeque<(String, Vec<Entry>)>,
-    current: Option<SetCopy>,
+    pub(crate) sets: VecDeque<(String, Vec<Entry>)>,
+    pub(crate) current: Option<SetCopy>,
     /// Each archive that failed, and why.
-    errors: Vec<String>,
+    pub(crate) errors: Vec<String>,
 }
 
 /// How long a copy may go without progress: Java's, twice the archive
 /// client's message timeout, checked ten times in that.
-fn progress_timeout_ns() -> i64 {
+pub(crate) fn progress_timeout_ns() -> i64 {
     2 * archive::Config::default().message_timeout_ns
 }
 
 impl ConsensusModule {
     /// Starts copying the newest standby sets newer than the local
     /// snapshots: false when there is none.
-    pub(super) fn start_standby_replication(&mut self) -> bool {
+    pub(crate) fn start_standby_replication(&mut self) -> bool {
         let log = &self.recording_log;
         let mut sets: Vec<(String, Vec<Entry>)> = log
             .latest_standby_snapshots(self.config.service_count)
@@ -79,7 +85,7 @@ impl ConsensusModule {
 
     /// Java's `StandbySnapshotReplicator.poll`: the work done, and whether
     /// the replication is over, a set filed or every archive failed.
-    pub(super) fn standby_replication_work(&mut self, ports: &mut impl Ports) -> (usize, bool) {
+    pub(crate) fn standby_replication_work(&mut self, ports: &mut impl Ports) -> (usize, bool) {
         let Some(mut replication) = self.standby_replication.take() else {
             return (0, true);
         };
@@ -90,7 +96,11 @@ impl ConsensusModule {
         (work, done)
     }
 
-    fn standby_replication_step(&mut self, r: &mut StandbyReplication, ports: &mut impl Ports) -> (usize, bool) {
+    pub(crate) fn standby_replication_step(
+        &mut self,
+        r: &mut StandbyReplication,
+        ports: &mut impl Ports,
+    ) -> (usize, bool) {
         let Some(copy) = r.current.as_mut() else {
             let Some((endpoint, entries)) = r.sets.pop_front() else {
                 self.warn(format!(
@@ -174,7 +184,7 @@ impl ConsensusModule {
 
     /// The copies filed as the member's snapshots (Java's appends, then
     /// `force` and the snapshot counter): whether they were.
-    fn file_standby_set(&mut self, copy: &SetCopy, ports: &mut impl Ports) -> bool {
+    pub(crate) fn file_standby_set(&mut self, copy: &SetCopy, ports: &mut impl Ports) -> bool {
         for (entry, &recording_id) in copy.entries.iter().zip(&copy.copied) {
             let filed = self.recording_log.append_snapshot(
                 recording_id,
@@ -197,7 +207,7 @@ impl ConsensusModule {
 
     /// The set being copied given up: its archive's error kept, its
     /// replication stopped; the next archive's set tried.
-    fn standby_archive_failed(&mut self, r: &mut StandbyReplication, message: &str, ports: &mut impl Ports) {
+    pub(crate) fn standby_archive_failed(&mut self, r: &mut StandbyReplication, message: &str, ports: &mut impl Ports) {
         let Some(copy) = r.current.take() else {
             return;
         };
@@ -220,7 +230,7 @@ impl ConsensusModule {
     }
 
     /// The archive accepted a copy: its replication id, which its signals carry.
-    pub(super) fn on_standby_replication_started(&mut self, correlation_id: i64, replication_id: i64) {
+    pub(crate) fn on_standby_replication_started(&mut self, correlation_id: i64, replication_id: i64) {
         if let Some(replication) = self.standby_copy()
             && replication.correlation_id == correlation_id
         {
@@ -232,13 +242,13 @@ impl ConsensusModule {
     /// once an archive takes a copy, it answers the copy's errors under the
     /// replication's id (Java's `ReplicationSession.error`), a source
     /// recording gone among them.
-    pub(super) fn is_standby_replication(&mut self, correlation_id: i64) -> bool {
+    pub(crate) fn is_standby_replication(&mut self, correlation_id: i64) -> bool {
         self.standby_copy()
             .is_some_and(|r| r.replication_id == Some(correlation_id))
     }
 
     /// The archive refused a copy, or did not answer.
-    pub(super) fn on_standby_replication_failed(&mut self, message: &str, ports: &mut impl Ports) {
+    pub(crate) fn on_standby_replication_failed(&mut self, message: &str, ports: &mut impl Ports) {
         if let Some(mut r) = self.standby_replication.take() {
             self.standby_archive_failed(&mut r, message, ports);
             self.standby_replication = Some(r);
@@ -247,7 +257,7 @@ impl ConsensusModule {
 
     /// A recording signal for a copy (Java's `RecordingReplication.onSignal`):
     /// whether it was one.
-    pub(super) fn on_standby_replication_signal(
+    pub(crate) fn on_standby_replication_signal(
         &mut self,
         replication_id: i64,
         recording_id: i64,
@@ -285,7 +295,7 @@ impl ConsensusModule {
         true
     }
 
-    fn standby_copy(&mut self) -> Option<&mut Replication> {
+    pub(crate) fn standby_copy(&mut self) -> Option<&mut Replication> {
         self.standby_replication
             .as_mut()
             .and_then(|r| r.current.as_mut())
@@ -294,7 +304,7 @@ impl ConsensusModule {
 
     /// Java's `checkNodeControlToggle`: a replication of the standbys' newest
     /// snapshots on request, outside an election and active.
-    pub(super) fn check_node_control_toggle(&mut self, ports: &mut impl Ports) -> usize {
+    pub(crate) fn check_node_control_toggle(&mut self, ports: &mut impl Ports) -> usize {
         if ports.node_control_toggle() != node_toggle::REPLICATE_STANDBY_SNAPSHOT {
             return 0;
         }
@@ -310,7 +320,7 @@ impl Replication {
     /// Java's `RecordingReplication.poll`: the destination recording's
     /// position checked every `interval_ns`; the work done, and whether it
     /// progressed within `timeout_ns`.
-    pub(super) fn poll_progress(
+    pub(crate) fn poll_progress(
         &mut self,
         now_ns: i64,
         interval_ns: i64,

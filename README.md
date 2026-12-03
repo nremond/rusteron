@@ -113,8 +113,7 @@ default, IPC ingress, recording-log validation, and the archive requests a clust
   ([aeron-io/aeron#2261](https://github.com/aeron-io/aeron/issues/2261)).
 - **Where a class lives.** ChannelUri, the frame arithmetic, the fragment assembler and Agrona's
   mark file and error log are in `rusteron-archive`, not a client crate: it carries the C client's
-  whole API, and the cluster links it alone. Election and the standby snapshot replicator are
-  submodules of `consensus_module_agent`.
+  whole API, and the cluster links it alone.
 
 **Design notes:** the [service container](rusteron-cluster/docs/design.md), the
 [consensus module](rusteron-cluster/docs/consensus.md), the [client](rusteron-cluster/docs/client.md),

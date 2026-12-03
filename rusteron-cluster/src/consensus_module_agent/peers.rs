@@ -429,7 +429,7 @@ impl ConsensusModule {
 
     /// The archive started a follower's catch-up replay: its session, or
     /// stopped at once when the catch-up was given up meanwhile.
-    pub(super) fn on_catchup_replay_started(
+    pub(crate) fn on_catchup_replay_started(
         &mut self,
         member_id: i32,
         correlation_id: i64,
@@ -454,7 +454,7 @@ impl ConsensusModule {
     }
 
     /// The archive refused a follower's catch-up replay: the follower asks again.
-    pub(super) fn on_catchup_replay_failed(&mut self, member_id: i32, correlation_id: i64, message: &str) {
+    pub(crate) fn on_catchup_replay_failed(&mut self, member_id: i32, correlation_id: i64, message: &str) {
         if let Some(member) = self.members.iter_mut().find(|m| m.id == member_id)
             && member.catchup_replay_correlation_id == correlation_id
         {
@@ -469,7 +469,7 @@ impl ConsensusModule {
     /// until it reads the new term's first event, which it reads only once
     /// the leader commits past it: its position is taken as of the leader's
     /// term, or neither would move.
-    pub(super) fn reported_term(&self, follower: usize, leadership_term_id: i64, flags: u8, leader_term: i64) -> i64 {
+    pub(crate) fn reported_term(&self, follower: usize, leadership_term_id: i64, flags: u8, leader_term: i64) -> i64 {
         if flags & consensus_adapter::APPEND_POSITION_FLAG_CATCHUP != 0
             && self.members[follower].catchup_replay_session_id != NULL_VALUE
         {
@@ -479,7 +479,7 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn update_member_log_position(&mut self, member: usize, leadership_term_id: i64, log_position: i64) {
+    pub(crate) fn update_member_log_position(&mut self, member: usize, leadership_term_id: i64, log_position: i64) {
         let now_ns = self.now_ns;
         let member = &mut self.members[member];
         member.leadership_term_id = leadership_term_id;
@@ -489,7 +489,7 @@ impl ConsensusModule {
 
     /// Java's `trackCatchupCompletion`: a follower caught up with the
     /// leader's log has its replay stopped and is told so.
-    pub(super) fn track_catchup_completion(
+    pub(crate) fn track_catchup_completion(
         &mut self,
         follower: usize,
         leadership_term_id: i64,
@@ -540,7 +540,7 @@ impl ConsensusModule {
     }
 
     /// Java's `stopAllCatchups`, as an election starts again.
-    pub(super) fn stop_all_catchups(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn stop_all_catchups(&mut self, ports: &mut impl Ports) {
         for i in 0..self.members.len() {
             let member = &self.members[i];
             let (session, correlation) = (member.catchup_replay_session_id, member.catchup_replay_correlation_id);
@@ -566,7 +566,7 @@ impl ConsensusModule {
     }
 
     /// The commit position to every other member (Java's `publishCommitPosition`).
-    pub(super) fn publish_commit_position(
+    pub(crate) fn publish_commit_position(
         &mut self,
         commit_position: i64,
         leadership_term_id: i64,
@@ -586,7 +586,7 @@ impl ConsensusModule {
     /// `consensusWork`): the log followed up to the commit position the
     /// leader notified, the termination position acted on, the append
     /// position reported.
-    pub(super) fn follower_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let mut work = 0;
         if self.state == ModuleState::Active || self.state == ModuleState::Suspended {
             let position = self.log_adapter_position();
@@ -629,7 +629,7 @@ impl ConsensusModule {
 
     /// The append position to the leader when it moved, or on the heartbeat
     /// interval (Java's `updateFollowerPosition`).
-    pub(super) fn update_follower_position_to(
+    pub(crate) fn update_follower_position_to(
         &mut self,
         leader_id: i32,
         leadership_term_id: i64,
@@ -658,7 +658,7 @@ impl ConsensusModule {
 
     /// The termination position to every other member, their acks awaited
     /// (Java's `ClusterTermination.terminationPosition`).
-    pub(super) fn send_member_termination_positions(&mut self, position: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn send_member_termination_positions(&mut self, position: i64, ports: &mut impl Ports) -> Outcome<()> {
         let message = consensus_adapter::termination_position(self.leadership_term_id, position);
         for i in 0..self.members.len() {
             self.members[i].has_terminated = false;
@@ -714,7 +714,7 @@ impl ConsensusModule {
     /// recording and last term, its commit position's counter, the leader,
     /// the cluster, and the snapshots to start from at or before the position
     /// it asked for.
-    pub(super) fn process_backup_sessions(&mut self, ports: &mut impl Ports) -> usize {
+    pub(crate) fn process_backup_sessions(&mut self, ports: &mut impl Ports) -> usize {
         let last_term = self
             .recording_log
             .find_last_term()
@@ -764,7 +764,7 @@ impl ConsensusModule {
     /// every slow tick, whatever the role. A notice the log refuses is
     /// dropped with its error; Java retries it every tick, appending its
     /// entries again.
-    pub(super) fn process_standby_snapshot_notifications(&mut self, ports: &mut impl Ports) -> usize {
+    pub(crate) fn process_standby_snapshot_notifications(&mut self, ports: &mut impl Ports) -> usize {
         let due = self
             .sessions
             .due_standby_snapshot_notifications(self.commit_position, self.now_ns);

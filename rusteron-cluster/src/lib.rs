@@ -6,7 +6,8 @@
 //! the C client:
 //!
 //! - the consensus module: [`consensus_module`] (the shell and its context),
-//!   [`consensus_module_agent`] (with Election), [`session_manager`],
+//!   [`consensus_module_agent`], [`election`], [`standby_snapshot_replicator`],
+//!   [`session_manager`],
 //!   [`pending_service_message_tracker`], [`timer_service`],
 //!   [`cluster_member`], [`recording_log`], [`node_state_file`],
 //!   [`log_publisher`], [`consensus_adapter`], [`ingress_adapter`],
@@ -55,6 +56,7 @@ pub mod consensus_adapter;
 pub mod consensus_module;
 pub mod consensus_module_agent;
 pub mod consensus_module_snapshot_taker;
+pub mod election;
 pub mod ingress_adapter;
 pub mod log_publisher;
 pub mod node_state_file;
@@ -63,6 +65,7 @@ pub mod recording_log;
 pub mod service;
 pub mod service_proxy;
 pub mod session_manager;
+pub mod standby_snapshot_replicator;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 pub mod timer_service;

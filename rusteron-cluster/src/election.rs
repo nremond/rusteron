@@ -39,20 +39,83 @@
 //! the heartbeat timeout, so it canvasses and votes again; the replay is held
 //! until its services reach where the module read it (`replay_drained`).
 
-use super::*;
+use crate::recording_log::RecordingExtent;
+use rusteron_archive::channel_uri::ChannelUri;
+use rusteron_archive::client::aeron_archive as archive;
+use rusteron_archive::control_session_adapter::Signal;
+use rusteron_archive::fragment_assembler::Reassembler;
+
+use crate::cluster_member::{self};
+use crate::consensus_adapter::{self, NewLeadershipTerm};
+use crate::consensus_module_agent::ports::{Action, CounterId, Ports, SubscriptionId};
+use crate::consensus_module_agent::*;
+use crate::log_publisher::{self};
+use crate::service_proxy::{self};
 
 /// Java's `TimeUnit.DAYS.toNanos(1)`: how long before its start an
 /// election's last updates count as sent.
-const ONE_DAY_NS: i64 = 86_400_000_000_000;
+pub(crate) const ONE_DAY_NS: i64 = 86_400_000_000_000;
 /// How long an election may stay in one state before it says what it waits on.
-const STALL_NS: i64 = 10_000_000_000;
+pub(crate) const STALL_NS: i64 = 10_000_000_000;
 /// `ReplayMerge.LIVE_ADD_MAX_WINDOW`: how near the live log a catch-up must
 /// be before the live destination is added.
-const LIVE_ADD_MAX_WINDOW: i64 = 32 * 1024 * 1024;
+pub(crate) const LIVE_ADD_MAX_WINDOW: i64 = 32 * 1024 * 1024;
+
+/// An election, as Java's `Election` runs it for this node.
+#[derive(Debug)]
+pub(crate) struct Election {
+    pub(crate) state: ElectionState,
+    pub(crate) is_node_startup: bool,
+    pub(crate) is_first_init: bool,
+    pub(crate) is_extended_canvass: bool,
+    /// A leader that closed its log: not waited for in the canvass.
+    pub(crate) graceful_closed_leader_id: i32,
+    pub(crate) log_position: i64,
+    pub(crate) append_position: i64,
+    pub(crate) notified_commit_position: i64,
+    pub(crate) catchup_join_position: i64,
+    pub(crate) replication_leadership_term_id: i64,
+    pub(crate) replication_stop_position: i64,
+    pub(crate) replication_deadline_ns: i64,
+    /// Where the leader followed began its term, as its new term said.
+    pub(crate) leader_term_base_log_position: i64,
+    pub(crate) replication_term_base_log_position: i64,
+    pub(crate) leader_recording_id: i64,
+    pub(crate) log_leadership_term_id: i64,
+    pub(crate) initial_log_leadership_term_id: i64,
+    pub(crate) initial_term_base_log_position: i64,
+    pub(crate) initial_time_of_last_update_ns: i64,
+    pub(crate) leadership_term_id: i64,
+    pub(crate) candidate_term_id: i64,
+    pub(crate) time_of_last_state_change_ns: i64,
+    pub(crate) time_of_last_update_ns: i64,
+    pub(crate) time_of_last_commit_position_update_ns: i64,
+    pub(crate) nomination_deadline_ns: i64,
+    /// Before this the member does not stand: it has just taken a newer
+    /// term from a candidate it refused, and waits a canvass round for a
+    /// leader of that term to answer.
+    pub(crate) stand_not_before_ns: i64,
+    pub(crate) last_published_commit_position: i64,
+    pub(crate) last_published_append_position: i64,
+    pub(crate) log_session_id: Option<i32>,
+    pub(crate) is_leader_startup: bool,
+    /// The leader's index in the members, once known.
+    pub(crate) leader: Option<usize>,
+    /// When that leader was last heard from: its new term or commit position.
+    pub(crate) time_of_last_leader_message_ns: i64,
+    /// A replay given up and held until the services ack this position.
+    pub(crate) replay_drain: Option<i64>,
+    /// When the election last said it stalls.
+    pub(crate) time_of_last_stall_warning_ns: i64,
+    pub(crate) log_replay: Option<LogReplay>,
+    pub(crate) log_replication: Option<Replication>,
+    pub(crate) join_log: Option<JoinLog>,
+    pub(crate) prepare: Option<Prepare>,
+}
 
 impl Election {
     #[allow(clippy::too_many_arguments)]
-    fn new(
+    pub(crate) fn new(
         is_node_startup: bool,
         graceful_closed_leader_id: i32,
         leadership_term_id: i64,
@@ -104,19 +167,19 @@ impl Election {
         }
     }
 
-    fn has_update_interval_expired(&self, now_ns: i64, interval_ns: i64) -> bool {
+    pub(crate) fn has_update_interval_expired(&self, now_ns: i64, interval_ns: i64) -> bool {
         now_ns - self.time_of_last_update_ns >= interval_ns
     }
 }
 
 impl ConsensusModule {
-    fn election(&mut self) -> &mut Election {
+    pub(crate) fn election(&mut self) -> &mut Election {
         self.election.as_mut().expect("an election")
     }
 
     /// The node's first election, as it starts (Java's `onStart`): its
     /// consensus publications to the other members added first.
-    pub(super) fn start_election(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn start_election(&mut self, ports: &mut impl Ports) {
         let this = &self.members[self.this];
         for member in self.members.iter().filter(|m| m.id != this.id) {
             let channel = cluster_member::consensus_channel(
@@ -151,7 +214,7 @@ impl ConsensusModule {
         self.count_election(ports);
     }
 
-    fn count_election(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn count_election(&mut self, ports: &mut impl Ports) {
         ports.set_counter(CounterId::ElectionState, ElectionState::Init as i64);
         self.election_count += 1;
         ports.set_counter(CounterId::ElectionCount, self.election_count);
@@ -159,7 +222,7 @@ impl ConsensusModule {
 
     /// An election after the node started (Java's `enterElection`): a
     /// leader that closed its log is not waited for.
-    pub(super) fn enter_election(
+    pub(crate) fn enter_election(
         &mut self,
         is_log_end_of_stream: bool,
         reason: &str,
@@ -205,7 +268,7 @@ impl ConsensusModule {
 
     /// Java's `Election.state`: the role each state implies, the leader's
     /// log publication, the intervals restarted.
-    pub(super) fn set_election_state(&mut self, state: ElectionState, ports: &mut impl Ports) {
+    pub(crate) fn set_election_state(&mut self, state: ElectionState, ports: &mut impl Ports) {
         let now_ns = self.now_ns;
         let Some(election) = self.election.as_mut() else {
             return;
@@ -248,7 +311,7 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn election_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn election_work(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         self.warn_of_stall();
         let state = self.election.as_ref().expect("an election").state;
         match state {
@@ -276,7 +339,7 @@ impl ConsensusModule {
     /// An election in one state for longer than [`STALL_NS`] says what it
     /// waits on, once every [`STALL_NS`]: its waits are states, not Java's
     /// blocking calls, and would otherwise pass unseen.
-    fn warn_of_stall(&mut self) {
+    pub(crate) fn warn_of_stall(&mut self) {
         let now_ns = self.now_ns;
         let election = self.election.as_ref().expect("an election");
         if now_ns < election.time_of_last_state_change_ns + STALL_NS
@@ -324,7 +387,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- init
 
-    fn election_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn election_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         if self.election().prepare.is_none() {
             let election = self.election();
             let prepare = if election.is_first_init {
@@ -407,7 +470,7 @@ impl ConsensusModule {
     /// then the module reads no further than the end of a message
     /// (`log_poll_limit`), and what it read is committed: a replay stops at
     /// the leader's commit position.
-    fn replay_drained(&mut self, ports: &mut impl Ports) -> Outcome<bool> {
+    pub(crate) fn replay_drained(&mut self, ports: &mut impl Ports) -> Outcome<bool> {
         let reading = matches!(
             self.election().log_replay,
             Some(LogReplay {
@@ -453,13 +516,13 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn epoch_ms(&self) -> i64 {
+    pub(crate) fn epoch_ms(&self) -> i64 {
         self.now_ns / 1_000_000
     }
 
     /// Java's `prepareForNewLeadership`, up to its waits: this member a
     /// follower, its ingress, log, log publication and recording let go.
-    fn prepare_for_new_leadership(&mut self, log_position: i64, ports: &mut impl Ports) -> Prepare {
+    pub(crate) fn prepare_for_new_leadership(&mut self, log_position: i64, ports: &mut impl Ports) -> Prepare {
         self.set_role(Role::Follower, ports);
         if let Some(ingress) = self.ingress.take() {
             self.actions
@@ -491,7 +554,7 @@ impl ConsensusModule {
     }
 
     /// The waits of `prepareForNewLeadership`: whether they are over.
-    fn prepare_work(&mut self, ports: &mut impl Ports) -> Outcome<bool> {
+    pub(crate) fn prepare_work(&mut self, ports: &mut impl Ports) -> Outcome<bool> {
         loop {
             let archive_id = self.archive.archive_id();
             let recording_id = self.log_recording_id;
@@ -535,7 +598,7 @@ impl ConsensusModule {
 
     /// The archive's answer to the stop position of the log's recording:
     /// asked again while it still records; then the recovery plan.
-    pub(super) fn on_prepare_stop_position(
+    pub(crate) fn on_prepare_stop_position(
         &mut self,
         correlation_id: i64,
         stop_position: i64,
@@ -578,7 +641,7 @@ impl ConsensusModule {
 
     /// The recovery plan made again: the sessions, the commit position and
     /// what was not committed rolled back to where the election started.
-    pub(super) fn on_prepare_recovery_plan(
+    pub(crate) fn on_prepare_recovery_plan(
         &mut self,
         extent: Option<RecordingExtent>,
         ports: &mut impl Ports,
@@ -603,7 +666,7 @@ impl ConsensusModule {
 
     /// Whether the election waits on the archive's answer `correlation_id`
     /// for the recovery plan.
-    pub(super) fn is_prepare_plan(&self, correlation_id: i64) -> bool {
+    pub(crate) fn is_prepare_plan(&self, correlation_id: i64) -> bool {
         matches!(
             self.election,
             Some(Election {
@@ -618,7 +681,7 @@ impl ConsensusModule {
 
     /// The log's image let go and its subscription closed, the position it
     /// reached kept (Java's `LogAdapter.disconnect`).
-    pub(super) fn disconnect_log(&mut self) -> Option<SubscriptionId> {
+    pub(crate) fn disconnect_log(&mut self) -> Option<SubscriptionId> {
         let reader = self.reader.take()?;
         if let Some(position) = reader.position {
             self.log_adapter_position = position;
@@ -634,7 +697,7 @@ impl ConsensusModule {
     }
 
     /// The follower's catch-up and live destinations removed.
-    fn remove_log_destinations(&mut self) {
+    pub(crate) fn remove_log_destinations(&mut self) {
         for destination in [self.catchup_log_destination.take(), self.live_log_destination.take()]
             .into_iter()
             .flatten()
@@ -644,7 +707,7 @@ impl ConsensusModule {
     }
 
     /// Java's `LogAdapter.asyncRemoveDestination`: only while its image is there.
-    pub(super) fn remove_log_destination(&mut self, destination: String) {
+    pub(crate) fn remove_log_destination(&mut self, destination: String) {
         if let Some(reader) = &self.reader
             && Some(reader.subscription) == self.log_subscription
         {
@@ -657,7 +720,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- ballots
 
-    fn canvass(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn canvass(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let mut work = 0;
         let election = self.election.as_ref().expect("an election");
@@ -689,7 +752,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn nominate(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn nominate(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let election = self.election.as_ref().expect("an election");
         if now_ns >= election.nomination_deadline_ns {
@@ -708,7 +771,7 @@ impl ConsensusModule {
         Ok(0)
     }
 
-    fn candidate_ballot(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn candidate_ballot(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         self.refresh_log_term();
         let now_ns = self.now_ns;
         let election = self.election.as_ref().expect("an election");
@@ -738,7 +801,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn win_ballot(&mut self, candidate_term_id: i64, ports: &mut impl Ports) {
+    pub(crate) fn win_ballot(&mut self, candidate_term_id: i64, ports: &mut impl Ports) {
         let this = self.this;
         let election = self.election();
         election.leader = Some(this);
@@ -747,7 +810,7 @@ impl ConsensusModule {
         self.set_election_state(ElectionState::LeaderLogReplication, ports);
     }
 
-    fn follower_ballot(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_ballot(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         if self.now_ns >= election.time_of_last_state_change_ns + self.config.election_timeout_ns {
             self.set_election_state(ElectionState::Canvass, ports);
@@ -761,7 +824,7 @@ impl ConsensusModule {
     /// returns. Queued as an action, it was written after the vote it
     /// allowed had gone out, and a crash in between left the member free
     /// to vote again in that term.
-    fn propose_max_candidate_term_id(
+    pub(crate) fn propose_max_candidate_term_id(
         &mut self,
         candidate_term_id: i64,
         log_position: i64,
@@ -779,7 +842,7 @@ impl ConsensusModule {
         Ok(candidate_term_id)
     }
 
-    fn place_vote(
+    pub(crate) fn place_vote(
         &mut self,
         candidate_term_id: i64,
         candidate_id: i32,
@@ -806,7 +869,7 @@ impl ConsensusModule {
     /// The member's log, and the term it voted in where Java sends its
     /// current term: Raft's term on every message, so a leader of an older
     /// term learns that this member has moved past it.
-    fn publish_canvass_position(&mut self, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn publish_canvass_position(&mut self, ports: &mut impl Ports) -> Outcome<()> {
         self.refresh_log_term();
         let election = self.election.as_ref().expect("an election");
         let message = consensus_adapter::canvass_position(
@@ -827,7 +890,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- the leader
 
-    fn leader_log_replication(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn leader_log_replication(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         if election.log_session_id.is_none() {
             return Ok(0);
@@ -846,7 +909,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn leader_replay(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn leader_replay(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let mut work = 0;
         if self.election().log_replay.is_none() {
             let election = self.election();
@@ -884,7 +947,7 @@ impl ConsensusModule {
 
     /// Java's `newLogReplay`: the archive asked to replay the log from
     /// `start` to `stop`, to the services and the module.
-    pub(super) fn new_log_replay(&mut self, start: i64, stop: i64, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn new_log_replay(&mut self, start: i64, stop: i64, ports: &mut impl Ports) -> Outcome<()> {
         self.take_log_term_at(start, ports);
         let request = archive::Request::Replay {
             recording_id: self.log_recording_id,
@@ -907,7 +970,7 @@ impl ConsensusModule {
     /// Java's `LogReplay.doWork`: the services told to join the replay once
     /// its image is there, then the log read up to its stop. The position
     /// reached once done.
-    fn log_replay_work(&mut self, ports: &mut impl Ports) -> Outcome<(usize, Option<i64>)> {
+    pub(crate) fn log_replay_work(&mut self, ports: &mut impl Ports) -> Outcome<(usize, Option<i64>)> {
         let mut work = 0;
         let replay = self.election().log_replay.as_mut().expect("a replay");
         match &mut replay.step {
@@ -966,7 +1029,7 @@ impl ConsensusModule {
         Ok((work, None))
     }
 
-    fn leader_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn leader_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         let (term, log_position, is_startup) = (
             election.leadership_term_id,
@@ -1025,7 +1088,7 @@ impl ConsensusModule {
 
     /// Java's `startLogRecording`: the log recorded in a new recording, or
     /// the last term's extended.
-    fn start_log_recording(&mut self, channel: String, local: bool, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn start_log_recording(&mut self, channel: String, local: bool, ports: &mut impl Ports) -> Outcome<()> {
         let last = self.recording_log.find_last_term_recording_id();
         let request = if last == NULL_VALUE {
             archive::Request::StartRecording {
@@ -1053,7 +1116,12 @@ impl ConsensusModule {
     /// reads the position its recording starts from: an archive allocates
     /// the counter, then stores that position, and a leader that read 0
     /// meanwhile would take its quorum back to 0.
-    fn try_create_append_position(&mut self, log_session_id: i32, start_position: i64, ports: &mut impl Ports) -> bool {
+    pub(crate) fn try_create_append_position(
+        &mut self,
+        log_session_id: i32,
+        start_position: i64,
+        ports: &mut impl Ports,
+    ) -> bool {
         let Some(counter) = ports.find_recording_counter(log_session_id, self.archive.archive_id()) else {
             return false;
         };
@@ -1069,7 +1137,7 @@ impl ConsensusModule {
     }
 
     /// Java's `updateRecordingLog`: the term in the recording log, synced.
-    fn update_recording_log(&mut self) -> Outcome<()> {
+    pub(crate) fn update_recording_log(&mut self) -> Outcome<()> {
         let election = self.election.as_ref().expect("an election");
         let (term, log_position) = (election.leadership_term_id, election.log_position);
         self.ensure_recording_log_coherent(term, log_position, NULL_VALUE, self.now_ns)?;
@@ -1079,7 +1147,7 @@ impl ConsensusModule {
 
     /// Java's `ensureRecordingLogCoherent`: the recording log made to agree
     /// with the log up to `leadership_term_id`.
-    fn ensure_recording_log_coherent(
+    pub(crate) fn ensure_recording_log_coherent(
         &mut self,
         leadership_term_id: i64,
         term_base_log_position: i64,
@@ -1116,7 +1184,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn leader_ready(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn leader_ready(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         let (append, term, log_position) = (
             election.append_position,
@@ -1151,7 +1219,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn publish_new_leadership_term_on_interval(
+    pub(crate) fn publish_new_leadership_term_on_interval(
         &mut self,
         quorum_position: i64,
         ports: &mut impl Ports,
@@ -1172,7 +1240,7 @@ impl ConsensusModule {
 
     /// The election's new term to a member, from where its log is
     /// (Java's `Election.publishNewLeadershipTerm`).
-    fn publish_new_leadership_term(
+    pub(crate) fn publish_new_leadership_term(
         &mut self,
         member: usize,
         log_leadership_term_id: i64,
@@ -1218,7 +1286,11 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn publish_commit_position_on_interval(&mut self, quorum_position: i64, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn publish_commit_position_on_interval(
+        &mut self,
+        quorum_position: i64,
+        ports: &mut impl Ports,
+    ) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let interval = self.config.leader_heartbeat_interval_ns;
         let election = self.election.as_ref().expect("an election");
@@ -1240,7 +1312,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- a follower
 
-    fn follower_log_replication(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_log_replication(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let mut work = 0;
         let election = self.election.as_ref().expect("an election");
@@ -1306,7 +1378,7 @@ impl ConsensusModule {
 
     /// Java's `newLogReplication`: the leader's recording replicated into
     /// the log's, up to `stop_position`.
-    fn new_log_replication(
+    pub(crate) fn new_log_replication(
         &mut self,
         leader: usize,
         leader_recording_id: i64,
@@ -1346,7 +1418,7 @@ impl ConsensusModule {
 
     /// Java's `RecordingReplication.poll`: the destination recording's
     /// position checked on an interval; no progress in time ends it.
-    fn replication_poll(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn replication_poll(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let interval = self.config.leader_heartbeat_interval_ns;
         let timeout = self.config.leader_heartbeat_timeout_ns;
@@ -1370,7 +1442,7 @@ impl ConsensusModule {
     }
 
     /// Java's `RecordingReplication.close`: the archive asked to stop it, unless it ended.
-    fn close_log_replication(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn close_log_replication(&mut self, ports: &mut impl Ports) {
         let Some(replication) = self.election.as_mut().and_then(|e| e.log_replication.as_mut()) else {
             return;
         };
@@ -1394,7 +1466,7 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn stop_log_replication(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn stop_log_replication(&mut self, ports: &mut impl Ports) {
         self.close_log_replication(ports);
         if let Some(election) = self.election.as_mut() {
             election.log_replication = None;
@@ -1405,7 +1477,7 @@ impl ConsensusModule {
 
     /// A recording signal for the replication (Java's
     /// `RecordingReplication.onSignal`), its recording the log's from then on.
-    pub(super) fn on_replication_signal(
+    pub(crate) fn on_replication_signal(
         &mut self,
         correlation_id: i64,
         recording_id: i64,
@@ -1464,7 +1536,7 @@ impl ConsensusModule {
     }
 
     /// The archive accepted the replication: its id, which its signals carry.
-    pub(super) fn on_replication_started(&mut self, correlation_id: i64, replication_id: i64) {
+    pub(crate) fn on_replication_started(&mut self, correlation_id: i64, replication_id: i64) {
         if let Some(replication) = self.election.as_mut().and_then(|e| e.log_replication.as_mut())
             && replication.correlation_id == correlation_id
         {
@@ -1476,7 +1548,7 @@ impl ConsensusModule {
     /// recording, not once joined as Java does: an election starting over in
     /// between would leave entries in the log that no term in the recording
     /// log holds, and its last term would then not describe them.
-    fn file_leaders_term(&mut self) -> Outcome<()> {
+    pub(crate) fn file_leaders_term(&mut self) -> Outcome<()> {
         let election = self.election.as_ref().expect("an election");
         let (term, base) = (election.leadership_term_id, election.leader_term_base_log_position);
         if base != NULL_POSITION && self.log_recording_id != NULL_VALUE {
@@ -1490,7 +1562,7 @@ impl ConsensusModule {
     /// term made `leadership_term_id`, from `term_base_log_position` (or, for
     /// the last term itself, from where it began). Its end is filed once
     /// known; until then the entries the log holds after its base are its.
-    fn file_open_term(&mut self, leadership_term_id: i64, term_base_log_position: i64) -> Outcome<()> {
+    pub(crate) fn file_open_term(&mut self, leadership_term_id: i64, term_base_log_position: i64) -> Outcome<()> {
         if self.log_recording_id == NULL_VALUE {
             return Ok(());
         }
@@ -1513,7 +1585,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn update_recording_log_for_replication(
+    pub(crate) fn update_recording_log_for_replication(
         &mut self,
         leadership_term_id: i64,
         term_base_log_position: i64,
@@ -1524,7 +1596,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    fn publish_follower_replication_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn publish_follower_replication_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let interval = self.config.leader_heartbeat_interval_ns;
         let election = self.election.as_ref().expect("an election");
@@ -1549,7 +1621,7 @@ impl ConsensusModule {
         Ok(0)
     }
 
-    fn publish_follower_append_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn publish_follower_append_position(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let interval = self.config.leader_heartbeat_interval_ns;
         let election = self.election.as_ref().expect("an election");
@@ -1573,7 +1645,7 @@ impl ConsensusModule {
         Ok(0)
     }
 
-    fn follower_replay(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_replay(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         if self.now_ns >= election.time_of_last_leader_message_ns + self.config.leader_heartbeat_timeout_ns
             && self.state != ModuleState::Snapshot
@@ -1635,7 +1707,7 @@ impl ConsensusModule {
         Ok(work)
     }
 
-    fn follower_replay_done(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn follower_replay_done(&mut self, ports: &mut impl Ports) {
         let state = if self.election().catchup_join_position != NULL_POSITION {
             ElectionState::FollowerCatchupInit
         } else {
@@ -1644,7 +1716,7 @@ impl ConsensusModule {
         self.set_election_state(state, ports);
     }
 
-    fn follower_catchup_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_catchup_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         if self.log_subscription.is_none() {
             self.file_leaders_term()?;
             self.add_follower_subscription(ports);
@@ -1689,7 +1761,7 @@ impl ConsensusModule {
 
     /// Java's `addFollowerSubscription`: the follower's log subscription,
     /// its destinations added as the follower catches up and goes live.
-    fn add_follower_subscription(&mut self, ports: &mut impl Ports) {
+    pub(crate) fn add_follower_subscription(&mut self, ports: &mut impl Ports) {
         let session_id = self.election().log_session_id.unwrap_or(0);
         let tags = format!("{},{}", ports.next_correlation_id(), ports.next_correlation_id());
         let log_uri = ChannelUri::parse(&self.config.log_channel).ok();
@@ -1707,7 +1779,7 @@ impl ConsensusModule {
         self.log_subscription_images.clear();
     }
 
-    fn add_log_subscription_destination(&mut self, destination: String) {
+    pub(crate) fn add_log_subscription_destination(&mut self, destination: String) {
         if let Some(subscription) = self.log_subscription {
             self.actions.push_back(Action::AddDestination {
                 subscription,
@@ -1716,7 +1788,7 @@ impl ConsensusModule {
         }
     }
 
-    fn add_live_log_destination(&mut self) {
+    pub(crate) fn add_live_log_destination(&mut self) {
         let destination = if self.config.is_log_mdc() {
             create_destination_uri(&self.config.log_channel, &self.members[self.this].log_endpoint)
         } else {
@@ -1728,7 +1800,7 @@ impl ConsensusModule {
 
     /// FOLLOWER_CATCHUP_AWAIT and FOLLOWER_LOG_AWAIT: the leader's image on
     /// the follower's subscription joined, recorded and handed to the services.
-    fn follower_join_log(&mut self, ports: &mut impl Ports, is_catchup: bool) -> Outcome<usize> {
+    pub(crate) fn follower_join_log(&mut self, ports: &mut impl Ports, is_catchup: bool) -> Outcome<usize> {
         let now_ns = self.now_ns;
         let timed_out =
             now_ns >= self.election().time_of_last_state_change_ns + self.config.leader_heartbeat_timeout_ns;
@@ -1800,7 +1872,7 @@ impl ConsensusModule {
 
     /// Java's `tryJoinLogAsFollower`: the image recorded, the recording's
     /// counter found, the services asked to join it.
-    fn try_join_log_as_follower(
+    pub(crate) fn try_join_log_as_follower(
         &mut self,
         image: LogImage,
         is_leader_startup: bool,
@@ -1847,7 +1919,7 @@ impl ConsensusModule {
         Ok(true)
     }
 
-    fn follower_catchup(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_catchup(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         let (notified, catchup_join) = (election.notified_commit_position, election.catchup_join_position);
         let mut work = self.catchup_poll(ports)?;
@@ -1872,7 +1944,7 @@ impl ConsensusModule {
 
     /// Java's `catchupPoll`, after the shell polled the log up to
     /// [`ConsensusModule::polls`]' bound: progress reported to the leader.
-    fn catchup_poll(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn catchup_poll(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let mut work = 0;
         let now_ns = self.now_ns;
         if self.state == ModuleState::Active || self.state == ModuleState::Suspended {
@@ -1921,14 +1993,14 @@ impl ConsensusModule {
     }
 
     /// Java's `isCatchupNearLive`: the log's image within a quarter term of `position`.
-    fn is_catchup_near_live(&self, position: i64) -> bool {
+    pub(crate) fn is_catchup_near_live(&self, position: i64) -> bool {
         self.reader.as_ref().is_some_and(|r| {
             let window = (i64::from(r.term_buffer_length) >> 2).min(LIVE_ADD_MAX_WINDOW);
             r.position.unwrap_or(0) >= position - window
         })
     }
 
-    fn follower_log_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_log_init(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         if self.log_subscription.is_none() {
             if self.election().log_session_id.is_some() {
                 self.file_leaders_term()?;
@@ -1942,7 +2014,7 @@ impl ConsensusModule {
         Ok(1)
     }
 
-    fn follower_ready(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
+    pub(crate) fn follower_ready(&mut self, ports: &mut impl Ports) -> Outcome<usize> {
         let election = self.election.as_ref().expect("an election");
         let leader = self.members[election.leader.expect("a leader")].id;
         let message = consensus_adapter::append_position(
@@ -1961,7 +2033,7 @@ impl ConsensusModule {
 
     /// Java's `electionComplete`: the term the node's, the leader known,
     /// clients' ingress connected.
-    pub(super) fn election_complete(&mut self, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn election_complete(&mut self, ports: &mut impl Ports) -> Outcome<()> {
         let election = self.election.take().expect("an election");
         ports.set_counter(CounterId::ElectionState, ElectionState::Closed as i64);
         self.set_leadership_term_id(election.leadership_term_id, ports);
@@ -1992,7 +2064,7 @@ impl ConsensusModule {
     /// Java's `connectIngress`. A multicast ingress reaches every member,
     /// and only the leader takes it: a follower would answer each connect
     /// with a redirect to the leader's own endpoint, where no one listens.
-    fn connect_ingress(&mut self) {
+    pub(crate) fn connect_ingress(&mut self) {
         if self.ingress.is_some() {
             return;
         }
@@ -2012,7 +2084,7 @@ impl ConsensusModule {
 
     // ---------------------------------------------------------------- what members say during an election
 
-    pub(super) fn election_on_canvass_position(
+    pub(crate) fn election_on_canvass_position(
         &mut self,
         log_leadership_term_id: i64,
         log_position: i64,
@@ -2061,7 +2133,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    pub(super) fn election_on_request_vote(
+    pub(crate) fn election_on_request_vote(
         &mut self,
         log_leadership_term_id: i64,
         log_position: i64,
@@ -2130,7 +2202,7 @@ impl ConsensusModule {
     /// term after, and the leader they had elected lost its term for
     /// nothing. With no leader, nobody answers, and the member with the
     /// longest log stands a canvass round later at most.
-    fn wait_for_a_leader_of_the_term_taken(&mut self) {
+    pub(crate) fn wait_for_a_leader_of_the_term_taken(&mut self) {
         let not_before_ns = self.now_ns + self.config.election_status_interval_ns;
         let Some(election) = self.election.as_mut() else {
             return;
@@ -2142,7 +2214,7 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn election_on_vote(
+    pub(crate) fn election_on_vote(
         &mut self,
         log_leadership_term_id: i64,
         log_position: i64,
@@ -2163,7 +2235,7 @@ impl ConsensusModule {
         }
     }
 
-    pub(super) fn election_on_new_leadership_term(
+    pub(crate) fn election_on_new_leadership_term(
         &mut self,
         t: &NewLeadershipTerm,
         ports: &mut impl Ports,
@@ -2335,7 +2407,7 @@ impl ConsensusModule {
 
     /// Whether this member's log holds nothing after `leadership_term_id`'s
     /// entries: its later terms, if any, begin where it ends.
-    fn holds_nothing_after(&self, leadership_term_id: i64, append_position: i64) -> bool {
+    pub(crate) fn holds_nothing_after(&self, leadership_term_id: i64, append_position: i64) -> bool {
         use crate::recording_log::ENTRY_TYPE_TERM;
         self.recording_log
             .entries()
@@ -2350,7 +2422,7 @@ impl ConsensusModule {
     /// has: one it stood for in an election that failed leaves the cluster
     /// actions it reads unapplied while its services apply them, and their
     /// acks out of sequence for good.
-    fn take_log_term_at(&mut self, position: i64, ports: &mut impl Ports) {
+    pub(crate) fn take_log_term_at(&mut self, position: i64, ports: &mut impl Ports) {
         use crate::recording_log::ENTRY_TYPE_TERM;
         let term = self
             .recording_log
@@ -2372,7 +2444,7 @@ impl ConsensusModule {
     /// replayed, which a replay stopping short of the log's end leaves older
     /// than the log's, and a member then votes for a log shorter in its own
     /// last term. A term filed before its entries arrive counts once they do.
-    fn refresh_log_term(&mut self) {
+    pub(crate) fn refresh_log_term(&mut self) {
         use crate::recording_log::ENTRY_TYPE_TERM;
         if self.role == Role::Leader {
             return;
@@ -2393,7 +2465,7 @@ impl ConsensusModule {
     }
 
     /// The recording log's terms after `leadership_term_id` invalidated.
-    fn drop_terms_after(&mut self, leadership_term_id: i64) {
+    pub(crate) fn drop_terms_after(&mut self, leadership_term_id: i64) {
         use crate::recording_log::ENTRY_TYPE_TERM;
         let dropped: Vec<usize> = self
             .recording_log
@@ -2418,7 +2490,11 @@ impl ConsensusModule {
     /// left that older term, and the member canvasses again from there. Java's
     /// leaders name the member's own term whatever theirs hold, so this does
     /// not arise with them.
-    fn truncate_terms_the_leader_lacks(&mut self, t: &NewLeadershipTerm, ports: &mut impl Ports) -> Outcome<()> {
+    pub(crate) fn truncate_terms_the_leader_lacks(
+        &mut self,
+        t: &NewLeadershipTerm,
+        ports: &mut impl Ports,
+    ) -> Outcome<()> {
         use crate::recording_log::ENTRY_TYPE_TERM;
         let entries = self.recording_log.entries();
         let terms = entries
@@ -2486,7 +2562,7 @@ impl ConsensusModule {
 
     /// Java's `truncateLogEntry`: the log's recording cut back to where the
     /// leader's next term began.
-    fn truncate_log_entry(
+    pub(crate) fn truncate_log_entry(
         &mut self,
         leadership_term_id: i64,
         log_position: i64,
@@ -2509,7 +2585,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    pub(super) fn election_on_append_position(
+    pub(crate) fn election_on_append_position(
         &mut self,
         leadership_term_id: i64,
         log_position: i64,
@@ -2530,7 +2606,7 @@ impl ConsensusModule {
         Ok(())
     }
 
-    pub(super) fn election_on_commit_position(
+    pub(crate) fn election_on_commit_position(
         &mut self,
         leadership_term_id: i64,
         log_position: i64,
@@ -2572,7 +2648,7 @@ impl ConsensusModule {
 
     /// A new term replayed or caught up on (Java's
     /// `Election.onReplayNewLeadershipTermEvent`): the recording log made to agree.
-    pub(super) fn election_on_replay_new_leadership_term_event(
+    pub(crate) fn election_on_replay_new_leadership_term_event(
         &mut self,
         leadership_term_id: i64,
         log_position: i64,
@@ -2594,7 +2670,7 @@ impl ConsensusModule {
     }
 
     /// SplitMix64 on the configured seed: the nomination delay's draw in [0, 1).
-    fn next_random(&mut self) -> f64 {
+    pub(crate) fn next_random(&mut self) -> f64 {
         self.random_state = self.random_state.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.random_state;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -2605,7 +2681,7 @@ impl ConsensusModule {
 }
 
 impl Prepare {
-    fn done() -> Self {
+    pub(crate) fn done() -> Self {
         Self {
             log_position: 0,
             step: PrepareStep::Done,
@@ -2618,7 +2694,7 @@ impl Prepare {
 
 /// Java's `SocketAddressParser.isMulticastAddress`: an IPv4 address in
 /// 224.0.0.0/4 or an IPv6 one in ff00::/8, with its port. A name is not one.
-fn is_multicast_endpoint(endpoint: &str) -> bool {
+pub(crate) fn is_multicast_endpoint(endpoint: &str) -> bool {
     endpoint
         .parse::<std::net::SocketAddr>()
         .is_ok_and(|address| address.ip().is_multicast())
@@ -2626,7 +2702,7 @@ fn is_multicast_endpoint(endpoint: &str) -> bool {
 
 /// `ChannelUri.createDestinationUri`: the channel's media to `endpoint`,
 /// its interface kept.
-pub(super) fn create_destination_uri(channel: &str, endpoint: &str) -> String {
+pub(crate) fn create_destination_uri(channel: &str, endpoint: &str) -> String {
     let uri = ChannelUri::parse(channel).ok();
     let media = if uri.as_ref().is_some_and(|u| !u.is_udp()) {
         "ipc"

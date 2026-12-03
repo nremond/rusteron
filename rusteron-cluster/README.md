@@ -8,8 +8,8 @@ The crate follows Aeron's `aeron-cluster` module: a module per Java class, named
 |---|---|
 | `ConsensusModule`, its `Context` | `consensus_module` (the shell; the `consensus_module` binary), `consensus_module::context` |
 | `ConsensusModuleAgent` | `consensus_module_agent` (and `ports`: what it asks of its shell) |
-| `Election` | `consensus_module_agent::election` |
-| `StandbySnapshotReplicator` | `consensus_module_agent::standby_snapshot_replicator` |
+| `Election` | `election` |
+| `StandbySnapshotReplicator` | `standby_snapshot_replicator` |
 | `SessionManager`, `ClusterSession` | `session_manager` |
 | `PendingServiceMessageTracker` | `pending_service_message_tracker` |
 | `PriorityHeapTimerService` | `timer_service` |
