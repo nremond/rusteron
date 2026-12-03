@@ -198,7 +198,7 @@ no randomness, no I/O), its I/O on the C client beside it:
 |---|---|
 | `Archive`, its `Context` | `archive` (`server`), the `aeron_archive` binary |
 | `ArchiveConductor` | `archive_conductor` |
-| `ControlSession`, `ControlSessionAdapter` | `archive_conductor::control_session`, `control_session_adapter` |
+| `ControlSession`, `ControlSessionAdapter`, `ControlResponseProxy` | `archive_conductor::control_session`, `control_session_adapter`, `control_response_proxy` |
 | `ReplicationSession` | `archive_conductor::replication_session` |
 | `ReplaySession` | `replay_session` (its I/O: `replay_session::io`) |
 | `RecordingWriter` | `recording_writer` (`server`) |

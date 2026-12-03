@@ -46,6 +46,7 @@ mod deletes;
 mod replays;
 mod replication_session;
 
+use crate::control_response_proxy;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use crate::archive_counters;
@@ -589,7 +590,7 @@ impl Conductor {
         if let Some(session) = self.session_mut(control_session_id) {
             session
                 .queue
-                .push_back(Item::Response(control_session_adapter::control_response(
+                .push_back(Item::Response(control_response_proxy::control_response(
                     control_session_id,
                     correlation_id,
                     relevant_id,
@@ -619,7 +620,7 @@ impl Conductor {
         if let Some(session) = self.session_mut(control_session_id) {
             session
                 .queue
-                .push_back(Item::Signal(control_session_adapter::recording_signal(
+                .push_back(Item::Signal(control_response_proxy::recording_signal(
                     control_session_id,
                     correlation_id,
                     recording_id,

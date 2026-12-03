@@ -41,6 +41,7 @@ pub mod catalog;
 pub mod channel_uri;
 pub mod client;
 pub mod codecs;
+pub mod control_response_proxy;
 pub mod control_session_adapter;
 #[cfg(feature = "server")]
 pub mod recording_writer;

@@ -3,11 +3,12 @@
 //! closes it, its request image goes away, or its responses cannot be sent
 //! for the connect timeout.
 
+use crate::control_response_proxy;
 use std::collections::VecDeque;
 
 use super::{Action, Config, Cx, Offer, ResponseChannels};
 use crate::catalog::NULL_POSITION;
-use crate::control_session_adapter::{self, Code};
+use crate::control_session_adapter::Code;
 
 /// Why a session whose client left ends: not an abort.
 pub(crate) const NOT_CONNECTED: &str = "control response publication is not connected";
@@ -250,7 +251,7 @@ impl ControlSession {
     }
 
     fn connect_response(&self) -> Vec<u8> {
-        control_session_adapter::control_response(self.id, self.connect_correlation_id, self.id, Code::OK, "")
+        control_response_proxy::control_response(self.id, self.connect_correlation_id, self.id, Code::OK, "")
     }
 
     pub(crate) fn do_work(&mut self, cx: &mut Cx, out: &mut impl ResponseChannels) -> usize {
@@ -309,7 +310,7 @@ impl ControlSession {
         }
         self.resend_deadline_ms = cx.now_ms + RESEND_INTERVAL_MS;
         if let Some(message) = self.invalid_version.clone() {
-            let response = control_session_adapter::control_response(
+            let response = control_response_proxy::control_response(
                 self.id,
                 self.connect_correlation_id,
                 self.id,
@@ -348,7 +349,7 @@ impl ControlSession {
         let now = cx.now_ms;
         if self.liveness_deadline_ms - now < 0 {
             self.liveness_deadline_ms = now + cx.config.session_liveness_check_interval_ms;
-            if offer(out, self.id, &control_session_adapter::ping(self.id)) == Offer::Sent {
+            if offer(out, self.id, &control_response_proxy::ping(self.id)) == Offer::Sent {
                 self.activity_deadline_ms = NULL_POSITION;
             } else {
                 self.update_activity_deadline(now, cx.config.connect_timeout_ms);
@@ -395,7 +396,7 @@ impl ControlSession {
 
     fn respond_unknown(&mut self, correlation_id: i64, recording_id: i64) {
         self.queue
-            .push_back(Item::Response(control_session_adapter::control_response(
+            .push_back(Item::Response(control_response_proxy::control_response(
                 self.id,
                 correlation_id,
                 recording_id,
@@ -409,7 +410,7 @@ impl ControlSession {
         let Ok(bytes) = cx.catalog.descriptor_bytes(id) else {
             return true;
         };
-        let message = control_session_adapter::recording_descriptor(self.id, correlation_id, bytes);
+        let message = control_response_proxy::recording_descriptor(self.id, correlation_id, bytes);
         match offer(out, self.id, &message) {
             Offer::Sent => {
                 self.activity_deadline_ms = NULL_POSITION;

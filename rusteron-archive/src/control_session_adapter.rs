@@ -1,6 +1,7 @@
-//! The archive's control protocol on the wire: the requests a client sends,
-//! decoded with every length checked first (the generated readers panic on a
-//! short buffer), and the messages the archive sends back.
+//! The archive's control protocol, as Java's `ControlSessionAdapter` reads
+//! it: the requests a client sends, decoded with every length checked first
+//! (the generated readers panic on a short buffer). What the archive sends
+//! back is [`control_response_proxy`](crate::control_response_proxy)'s.
 
 #![forbid(unsafe_code)]
 // The crate allows these lints for its generated bindings; this module is checked.
@@ -15,15 +16,12 @@
 )]
 
 use crate::codecs::archive::{
-    Decoder, ReadBuf, WriteBuf, archive_id_request_codec as archive_id, auth_connect_request_codec as auth_connect,
+    Decoder, ReadBuf, archive_id_request_codec as archive_id, auth_connect_request_codec as auth_connect,
     boolean_type::BooleanType, close_session_request_codec as close_session,
-    control_response_code::ControlResponseCode, control_response_codec, control_response_codec::ControlResponseEncoder,
     extend_recording_request_2_codec as extend_recording2, extend_recording_request_codec as extend_recording,
     keep_alive_request_codec as keep_alive, list_recording_request_codec as list_recording,
     list_recordings_for_uri_request_codec as list_for_uri, message_header_codec,
-    message_header_codec::MessageHeaderDecoder, ping_codec, ping_codec::PingEncoder, recording_descriptor_codec,
-    recording_position_request_codec as recording_position, recording_signal::RecordingSignal,
-    recording_signal_event_codec, recording_signal_event_codec::RecordingSignalEventEncoder,
+    message_header_codec::MessageHeaderDecoder, recording_position_request_codec as recording_position,
     source_location::SourceLocation, start_position_request_codec as start_position,
     start_recording_request_2_codec as start_recording2, start_recording_request_codec as start_recording,
     stop_position_request_codec as stop_position, stop_recording_by_identity_request_codec as stop_by_identity,
@@ -779,79 +777,4 @@ pub fn decode_request(message: &[u8]) -> Result<Request, Malformed> {
         id => return Err(Malformed::UnknownTemplate(id)),
     };
     Ok(request)
-}
-
-/// A control response (`ControlResponseProxy.sendResponse`).
-pub fn control_response(
-    control_session_id: i64,
-    correlation_id: i64,
-    relevant_id: i64,
-    code: ControlResponseCode,
-    error_message: &str,
-) -> Vec<u8> {
-    let mut buf = vec![0; HEADER_LENGTH + control_response_codec::SBE_BLOCK_LENGTH as usize + 4 + error_message.len()];
-    let mut e = ControlResponseEncoder::default()
-        .wrap(WriteBuf::new(&mut buf), HEADER_LENGTH)
-        .header(0)
-        .parent()
-        .expect("encoder");
-    e.control_session_id(control_session_id)
-        .correlation_id(correlation_id)
-        .relevant_id(relevant_id)
-        .code(code)
-        .version(PROTOCOL_SEMANTIC_VERSION)
-        .error_message(error_message.as_bytes());
-    buf
-}
-
-/// A recording signal (`ControlResponseProxy.sendSignal`).
-pub fn recording_signal(
-    control_session_id: i64,
-    correlation_id: i64,
-    recording_id: i64,
-    subscription_id: i64,
-    position: i64,
-    signal: RecordingSignal,
-) -> Vec<u8> {
-    let mut buf = vec![0; HEADER_LENGTH + recording_signal_event_codec::SBE_BLOCK_LENGTH as usize];
-    let mut e = RecordingSignalEventEncoder::default()
-        .wrap(WriteBuf::new(&mut buf), HEADER_LENGTH)
-        .header(0)
-        .parent()
-        .expect("encoder");
-    e.control_session_id(control_session_id)
-        .correlation_id(correlation_id)
-        .recording_id(recording_id)
-        .subscription_id(subscription_id)
-        .position(position)
-        .signal(signal);
-    buf
-}
-
-/// A ping, that the response path is alive.
-pub fn ping(control_session_id: i64) -> Vec<u8> {
-    let mut buf = vec![0; HEADER_LENGTH + ping_codec::SBE_BLOCK_LENGTH as usize];
-    let mut e = PingEncoder::default()
-        .wrap(WriteBuf::new(&mut buf), HEADER_LENGTH)
-        .header(0)
-        .parent()
-        .expect("encoder");
-    e.control_session_id(control_session_id);
-    buf
-}
-
-/// A recording's descriptor for a listing (`ControlResponseProxy.sendDescriptor`):
-/// the catalog's own bytes after a message header, the request's session
-/// and correlation ids in place of the catalog's, the catalog's padding sent
-/// as it is.
-pub fn recording_descriptor(control_session_id: i64, correlation_id: i64, catalog_descriptor: &[u8]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(HEADER_LENGTH + catalog_descriptor.len());
-    buf.extend_from_slice(&(recording_descriptor_codec::SBE_BLOCK_LENGTH).to_le_bytes());
-    buf.extend_from_slice(&recording_descriptor_codec::SBE_TEMPLATE_ID.to_le_bytes());
-    buf.extend_from_slice(&SCHEMA_ID.to_le_bytes());
-    buf.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
-    buf.extend_from_slice(&control_session_id.to_le_bytes());
-    buf.extend_from_slice(&correlation_id.to_le_bytes());
-    buf.extend_from_slice(&catalog_descriptor[16..]);
-    buf
 }

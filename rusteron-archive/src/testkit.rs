@@ -17,6 +17,7 @@
     unused_variables
 )]
 
+use crate::control_response_proxy;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::archive_conductor::{
@@ -107,10 +108,10 @@ impl FakeSource {
     /// What the source sends back for a request.
     pub fn answer(&mut self, message: &[u8]) -> Vec<Vec<u8>> {
         let cs = self.control_session_id;
-        let ok = |corr: i64, relevant: i64| control_session_adapter::control_response(cs, corr, relevant, Code::OK, "");
+        let ok = |corr: i64, relevant: i64| control_response_proxy::control_response(cs, corr, relevant, Code::OK, "");
         match control_session_adapter::decode_request(message).expect("a request") {
             Request::AuthConnect { correlation_id, .. } => {
-                vec![control_session_adapter::control_response(
+                vec![control_response_proxy::control_response(
                     cs,
                     correlation_id,
                     cs,
@@ -125,8 +126,8 @@ impl FakeSource {
                 recording_id,
                 ..
             } => match self.catalog.descriptor_bytes(recording_id) {
-                Ok(bytes) => vec![control_session_adapter::recording_descriptor(cs, correlation_id, bytes)],
-                Err(_) => vec![control_session_adapter::control_response(
+                Ok(bytes) => vec![control_response_proxy::recording_descriptor(cs, correlation_id, bytes)],
+                Err(_) => vec![control_response_proxy::control_response(
                     cs,
                     correlation_id,
                     recording_id,

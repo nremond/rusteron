@@ -1,6 +1,7 @@
 //! The backup's state machine against fake archives and a fake member:
 //! Java's `ClusterBackupAgentTest`, then each of the agent's transitions.
 
+use rusteron_archive::control_response_proxy;
 use std::collections::{BTreeMap, HashMap};
 
 use rusteron_archive::control_session_adapter::{self as archive_protocol, Code, Request, Signal, error_code};
@@ -101,7 +102,7 @@ impl TestPorts {
             _ => return self.local.on_request(message),
         };
         if let Some((code, text)) = &self.refuse_recordings {
-            let error = archive_protocol::control_response(900, correlation_id, *code, Code::ERROR, text);
+            let error = control_response_proxy::control_response(900, correlation_id, *code, Code::ERROR, text);
             self.local.responses.push_back(error);
             self.local.requests.push(request);
             return;
@@ -116,7 +117,7 @@ impl TestPorts {
             let subscription_id = 6_000 + correlation_id;
             let session_id = session_id_of(channel).expect("a session id");
             self.pending_extension = Some((recording_id, session_id, subscription_id, correlation_id));
-            let ok = archive_protocol::control_response(900, correlation_id, subscription_id, Code::OK, "");
+            let ok = control_response_proxy::control_response(900, correlation_id, subscription_id, Code::OK, "");
             self.local.responses.push_back(ok);
             self.local.requests.push(request);
             return;
@@ -167,13 +168,15 @@ impl Ports for TestPorts {
                     self.next_replay += 1;
                     self.cluster_replays.push(request);
                     if !self.hold_replays {
-                        self.cluster.responses.push_back(archive_protocol::control_response(
-                            self.cluster.control_session_id,
-                            correlation_id,
-                            replay_session_id,
-                            Code::OK,
-                            "",
-                        ));
+                        self.cluster
+                            .responses
+                            .push_back(control_response_proxy::control_response(
+                                self.cluster.control_session_id,
+                                correlation_id,
+                                replay_session_id,
+                                Code::OK,
+                                "",
+                            ));
                         // Its image reaches the local archive, which records it.
                         if let Some((recording_id, session_id, subscription_id, corr)) = self.pending_extension.take()
                             && let Some(r) = self.local.recordings.get_mut(&recording_id)
@@ -1506,13 +1509,16 @@ fn a_replay_refused_resets_the_backup() {
     let Request::Replay { correlation_id, .. } = h.ports.cluster_replays[0] else {
         unreachable!()
     };
-    h.ports.cluster.responses.push_back(archive_protocol::control_response(
-        901,
-        correlation_id,
-        error_code::MAX_REPLAYS,
-        Code::ERROR,
-        "max concurrent replays reached",
-    ));
+    h.ports
+        .cluster
+        .responses
+        .push_back(control_response_proxy::control_response(
+            901,
+            correlation_id,
+            error_code::MAX_REPLAYS,
+            Code::ERROR,
+            "max concurrent replays reached",
+        ));
     h.run(1);
     assert_eq!(h.state(), State::ResetBackup);
     assert_eq!(
@@ -1529,13 +1535,16 @@ fn a_replay_refused_resets_the_backup() {
 fn an_error_from_the_members_archive_while_backing_up_resets_with_a_warning() {
     let mut h = Harness::new(config());
     h.reach_backing_up(Vec::new());
-    h.ports.cluster.responses.push_back(archive_protocol::control_response(
-        901,
-        12_345,
-        error_code::GENERIC,
-        Code::ERROR,
-        "replay aborted",
-    ));
+    h.ports
+        .cluster
+        .responses
+        .push_back(control_response_proxy::control_response(
+            901,
+            12_345,
+            error_code::GENERIC,
+            Code::ERROR,
+            "replay aborted",
+        ));
     h.run(1);
     assert_eq!(h.state(), State::ResetBackup);
     assert_eq!(h.errors, [(true, "cluster archive error: replay aborted".into())]);

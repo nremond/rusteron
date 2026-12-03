@@ -5,6 +5,7 @@
 //! ([`FakeServices`]); [`FakeNode`] runs the duty cycle and carries each
 //! action and its outcome between them.
 
+use rusteron_archive::control_response_proxy;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use crate::codecs::cluster::{
@@ -99,7 +100,7 @@ fn session_id_of(channel: &str) -> Option<i32> {
 
 impl FakeArchive {
     fn ok(&mut self, correlation_id: i64, relevant_id: i64) {
-        self.responses.push_back(archive_protocol::control_response(
+        self.responses.push_back(control_response_proxy::control_response(
             self.control_session_id,
             correlation_id,
             relevant_id,
@@ -111,7 +112,7 @@ impl FakeArchive {
     /// An error answered under `correlation_id`, its code as Java's `ArchiveException` has them: a request's,
     /// or a replication's after the archive took it, under the replication's id.
     pub fn error(&mut self, correlation_id: i64, code: i64, message: &str) {
-        self.responses.push_back(archive_protocol::control_response(
+        self.responses.push_back(control_response_proxy::control_response(
             self.control_session_id,
             correlation_id,
             code,
@@ -129,7 +130,7 @@ impl FakeArchive {
         position: i64,
         signal: Signal,
     ) {
-        self.responses.push_back(archive_protocol::recording_signal(
+        self.responses.push_back(control_response_proxy::recording_signal(
             self.control_session_id,
             correlation_id,
             recording_id,
@@ -258,7 +259,7 @@ impl FakeArchive {
                     }
                     let id = catalog.add_recording(&descriptor(r)).expect("room");
                     let bytes = catalog.descriptor_bytes(id).expect("the descriptor").to_vec();
-                    self.responses.push_back(archive_protocol::recording_descriptor(
+                    self.responses.push_back(control_response_proxy::recording_descriptor(
                         self.control_session_id,
                         correlation_id,
                         &bytes,
@@ -266,7 +267,7 @@ impl FakeArchive {
                 }
                 None => {
                     let cs = self.control_session_id;
-                    self.responses.push_back(archive_protocol::control_response(
+                    self.responses.push_back(control_response_proxy::control_response(
                         cs,
                         correlation_id,
                         recording_id,
