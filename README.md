@@ -56,7 +56,8 @@ This fork re-implements Aeron Cluster in Rust on Aeron's C client, with Java Aer
 oracle: the clustered service container, the consensus module, the cluster client and backup, and
 the Aeron Archive server a cluster records to. Unlike the wrappers above, these parts rewrite
 Aeron's logic rather than bind to it. Rust and Java nodes can run in one cluster, on the same log,
-and their files on disk follow Java's formats.
+and their files on disk follow Java's formats. A node needs no JVM: the C media driver, the Rust
+archive, consensus module and service container, and the Rust ClusterTool to inspect and control it.
 
 The crates follow Aeron's modules, and inside them a module per Java class, named after it:
 
@@ -77,12 +78,23 @@ The crates follow Aeron's modules, and inside them a module per Java class, name
   below.
 - The C archive client's tests: 61 of 80 pass on the Rust archive. The others make requests a
   cluster never makes.
-- Ten scenarios, each on six setups mixing Java's and Rust's consensus modules, archives and
-  clients.
+- Eleven scenarios, each on six setups mixing Java's and Rust's consensus modules, archives and
+  clients. One of them runs Java's ClusterTool and the Rust one on every node, and requires the
+  same output and exit status from both for each command that reads, and for suspend, resume and
+  a snapshot asked of a follower.
 - The simulator: 20,000 seeds with faults and 5,000 with held links.
 - Jepsen with Elle, on three members: Rust members are valid under random partitions, kills and
   pauses, and in two staged election scenarios where Java 1.54.2 members cut committed entries or
   stop serving ([rusteron-system-tests/jepsen](rusteron-system-tests/jepsen/README.md)).
+- Measured beside Java's on one machine, the Rust service container applies a message in 1.0 to
+  1.3 µs at the median and 2.0 to 2.7 µs at p99 from 1,000 to 100,000 messages a second, as
+  Java's does, and answers a client in a 9 to 10 µs round trip
+  ([rusteron-cluster/docs/design.md](rusteron-cluster/docs/design.md) §6).
+
+**Without Aeron C:** the state machines, the file formats, the codecs and the test kits build with
+no C at all (no CMake, no bindgen). Depend on `rusteron-cluster` and `rusteron-archive` with
+`default-features = false`; the `c-client` feature, on by default, brings in Aeron's C client and
+the shells, ClusterTool and the binaries built on it.
 
 **Out of scope:** dynamic membership, consensus module extensions, authenticators other than the
 default, IPC ingress, recording-log validation, and the archive requests a cluster does not make.
