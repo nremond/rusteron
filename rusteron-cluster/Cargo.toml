@@ -28,7 +28,7 @@ testkit = ["rusteron-archive/testkit"]
 ctrlc = { workspace = true, features = ["termination"], optional = true }
 libc = { version = "0.2", optional = true }
 log = { workspace = true }
-rusteron-archive = { path = "../rusteron-archive", version = "0.3.2", default-features = false }
+rusteron-archive = { path = "../rusteron-archive", version = "0.3.6", default-features = false }
 
 [dev-dependencies]
 proptest = { workspace = true }

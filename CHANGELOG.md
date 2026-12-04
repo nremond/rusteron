@@ -6,7 +6,7 @@ Early history predating the available release tags is grouped separately.
 
 ## Unreleased: Aeron Cluster in Rust (this fork's `cluster` branch)
 
-On 0.3.2, with Aeron C 1.54.2. Laid out as Aeron's modules, each module a Java class; all of it
+On 0.3.6, with Aeron C 1.54.3. Laid out as Aeron's modules, each module a Java class; all of it
 wire- and on-disk-compatible with Aeron 1.54.2.
 
 - Added Aeron Cluster in Rust (`rusteron-cluster`): the consensus module, the clustered service
@@ -24,6 +24,22 @@ wire- and on-disk-compatible with Aeron 1.54.2.
 - Breaking: `rusteron-media-driver` is now `rusteron-driver`, and `rusteron-docker-samples` is
   `rusteron-samples`, as Aeron's `aeron-driver` and `aeron-samples`.
 - Valgrind runs only on the crates that call Aeron C.
+
+## 0.3.5
+
+- Redact archive credentials in debug
+- URI sparse setter improvements
+- Counter key search improvements
+- Counter and close handlers are retained even when adding them fails
+
+## 0.3.4
+
+- Added `AeronArchiveContext::set_credentials` for binary credentials and
+  `set_credentials_supplier_handler` with `AeronArchiveCredentials` for challenge responses.
+
+## 0.3.3
+
+- Upgraded to Aeron 1.54.3
 
 ## 0.3.2
 

@@ -1,6 +1,6 @@
 [package]
 name = "rusteron-archive"
-version = "0.3.2"
+version = "0.3.6"
 edition = "2024"
 authors = ["GSR devs <dev@gsr.io>"]
 # The bindings are MIT or Apache-2.0; the archive server, ported from Aeron, is Apache-2.0 (see NOTICE).
@@ -54,7 +54,7 @@ fd-lock     = { workspace = true }
 proptest    = { workspace = true }
 rusteron-archive = { path = ".", features = ["server", "testkit"] }
 rusteron-code-gen = { workspace = true }
-rusteron-driver = { path = "../rusteron-driver", version = "=0.3.2" }
+rusteron-driver = { path = "../rusteron-driver", version = "=0.3.6" }
 serial_test = { workspace = true }
 
 [features]
