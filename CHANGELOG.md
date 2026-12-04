@@ -7,7 +7,7 @@ Early history predating the available release tags is grouped separately.
 ## Unreleased: Aeron Cluster in Rust (this fork's `cluster` branch)
 
 On 0.3.6, with Aeron C 1.54.3. Laid out as Aeron's modules, each module a Java class; all of it
-wire- and on-disk-compatible with Aeron 1.54.2.
+wire- and on-disk-compatible with Aeron 1.54.3.
 
 - Added Aeron Cluster in Rust (`rusteron-cluster`): the consensus module, the clustered service
   container, the cluster client and the cluster backup, as sans-IO state machines with their shells
@@ -17,7 +17,7 @@ wire- and on-disk-compatible with Aeron 1.54.2.
 - Added Aeron Archive's server in Rust to `rusteron-archive`, behind the `server` feature: what a
   cluster asks of its archive, its SBE codecs, and the `aeron_archive` binary. The crate's licence is
   now "(MIT OR Apache-2.0) AND Apache-2.0": the server is Apache-2.0 only, as Aeron.
-- Added `rusteron-system-tests`: scenarios beside Java Aeron 1.54.2, Jepsen, and a deterministic
+- Added `rusteron-system-tests`: scenarios beside Java Aeron 1.54.3, Jepsen, and a deterministic
   simulator of a cluster. Not published.
 - Added the `c-client` feature to `rusteron-archive` and `rusteron-cluster`, on by default: without it, their
   pure-Rust parts build and no Aeron C is compiled.

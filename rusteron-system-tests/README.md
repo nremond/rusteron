@@ -1,6 +1,6 @@
 # rusteron-system-tests
 
-The tests that run rusteron's Aeron Archive and Aeron Cluster as a whole, as Aeron's `aeron-system-tests` does for Aeron: against Java Aeron 1.54.2 on the same log, under Jepsen, and in a deterministic simulator. Not published.
+The tests that run rusteron's Aeron Archive and Aeron Cluster as a whole, as Aeron's `aeron-system-tests` does for Aeron: against Java Aeron 1.54.3 on the same log, under Jepsen, and in a deterministic simulator. Not published.
 
 ## Beside Java's nodes
 
@@ -21,11 +21,11 @@ Each Java piece can be swapped for rusteron's: `TOOL=rust` runs rusteron's Clust
 
 `scripts/backup.sh` runs the Rust cluster backup (`cluster_backup`) beside Java's ClusterBackup (`java/JavaBackup.java`) on one cluster, Java's modules or Rust's (`CM=rust`), and checks that both hold the leader's log byte for byte (`java/BackupCheck.java`, CRC-32C of replays) with the same recording-log entries; `SCENARIO=failover` kills the leader on the way. `scripts/bench.sh` measures the Rust container against Java's.
 
-`archive/interop.sh` runs Java's archive client against the Rust archive (`archive/java`), kills it mid-recording and restarts it, has it replicate from a Java and a Rust archive, and runs Java's `ArchiveTool verify` on what it wrote. `archive/aeron-tests/run.sh` runs Aeron 1.54.2's own C archive client tests against it.
+`archive/interop.sh` runs Java's archive client against the Rust archive (`archive/java`), kills it mid-recording and restarts it, has it replicate from a Java and a Rust archive, and runs Java's `ArchiveTool verify` on what it wrote. `archive/aeron-tests/run.sh` runs Aeron 1.54.3's own C archive client tests against it.
 
-`aeron-tests/run.sh` runs Aeron 1.54.2's own Java cluster tests (`ClusterTest`, `ClusterBackupTest`, `RustClientTest` and others) with `TestNode` patched to start rusteron's consensus module, backup or client.
+`aeron-tests/run.sh` runs Aeron 1.54.3's own Java cluster tests (`ClusterTest`, `ClusterBackupTest`, `RustClientTest` and others) with `TestNode` patched to start rusteron's consensus module, backup or client.
 
-The Java programs run as single-file sources on Java 22 or later, with `aeron-all-1.54.2.jar` (`AERON_ALL_JAR`, default the local Maven repository).
+The Java programs run as single-file sources on Java 22 or later, with `aeron-all-1.54.3.jar` (`AERON_ALL_JAR`, default the local Maven repository).
 
 ## Jepsen
 

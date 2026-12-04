@@ -1,5 +1,5 @@
 //! Aeron Cluster's `ClusterToolOperator`: what each of [`ClusterTool`]'s
-//! commands does, on a cluster component's directory, as Aeron 1.54.2's does
+//! commands does, on a cluster component's directory, as Aeron 1.54.3's does
 //! it and printing what it prints.
 //!
 //! It reads the component's mark file and recording log as Java's tool reads

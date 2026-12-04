@@ -1,5 +1,5 @@
 //! Aeron Cluster's `ClusterTool`: inspects and controls a cluster component
-//! from its directory, with Aeron 1.54.2's commands, output and exit codes.
+//! from its directory, with Aeron 1.54.3's commands, output and exit codes.
 //!
 //! ```text
 //! cluster_tool <cluster-dir> <command> [options]

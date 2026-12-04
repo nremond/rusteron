@@ -36,7 +36,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterSessionR
 diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.java new/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.java
 --- orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.java	2026-11-23 18:34:38
 +++ new/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.java	2026-11-23 18:34:58
-@@ -188,9 +188,9 @@
+@@ -189,9 +189,9 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -48,7 +48,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
  
          awaitElectionClosed(follower);
          cluster.stopNode(follower);
-@@ -199,8 +199,8 @@
+@@ -200,8 +200,8 @@
  
          awaitElectionClosed(follower);
          assertEquals(FOLLOWER, follower.role());
@@ -59,7 +59,16 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
      }
  
      @Test
-@@ -211,9 +211,9 @@
+@@ -215,7 +215,7 @@
+         TestNode follower = cluster.followers().get(0);
+         awaitElectionClosed(follower);
+ 
+-        final File clusterDir = follower.consensusModule().context().clusterDir();
++        final File clusterDir = follower.consensusModuleContext().clusterDir();
+         cluster.stopNode(follower);
+ 
+         // Simulate that the follower voted in a later term whose election never completed.
+@@ -242,9 +242,9 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -71,7 +80,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          awaitElectionClosed(follower);
  
          cluster.connectClient();
-@@ -230,14 +230,14 @@
+@@ -261,14 +261,14 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -90,7 +99,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          cluster.connectClient();
-@@ -246,11 +246,11 @@
+@@ -277,11 +277,11 @@
          cluster.stopNode(leader);
          cluster.awaitNewLeadershipEvent(1);
          final TestNode leader2 = cluster.awaitLeader();
@@ -105,7 +114,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
      }
  
-@@ -361,11 +361,11 @@
+@@ -392,11 +392,11 @@
          cluster.stopAllNodes();
          cluster.restartAllNodes(false);
          final TestNode leader2 = cluster.awaitLeader();
@@ -119,7 +128,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          cluster.awaitSnapshotsLoaded();
-@@ -1079,8 +1079,8 @@
+@@ -1110,8 +1110,8 @@
          cluster.sendAndAwaitMessages(1);
  
          final long timeoutMs = NANOSECONDS.toMillis(Math.max(
@@ -130,7 +139,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          clusterClock.addOffset(timeoutMs + 1);
  
          cluster.shouldErrorOnClientClose(false);
-@@ -1105,7 +1105,7 @@
+@@ -1136,7 +1136,7 @@
          final TestNode leader = cluster.awaitLeader();
  
          final AeronCluster client = cluster.connectClient();
@@ -139,7 +148,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          final Counter timedOutClientCounter = context.timedOutClientCounter();
  
          assertEquals(0, timedOutClientCounter.get());
-@@ -2021,7 +2021,7 @@
+@@ -2052,7 +2052,7 @@
          }
  
          long time = System.nanoTime();
@@ -148,7 +157,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          do
          {
              assertEquals(0, cluster.getSnapshotCount(leader));
-@@ -2146,7 +2146,7 @@
+@@ -2177,7 +2177,7 @@
  
          final TestNode leader = cluster.awaitLeader();
  
@@ -157,7 +166,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
              .totalSnapshotDurationTracker();
  
          final SnapshotDurationTracker service1SnapshotDurationTracker = leader.container(0).context()
-@@ -2202,7 +2202,7 @@
+@@ -2233,7 +2233,7 @@
  
          for (final TestNode follower : cluster.followers())
          {
@@ -166,7 +175,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
                  .totalSnapshotDurationTracker();
              assertEquals(1, snapshotDurationTracker.snapshotDurationThresholdExceededCount().get());
              assertThat(
-@@ -2335,7 +2335,7 @@
+@@ -2366,7 +2366,7 @@
          leader.container().close(); // Will cause shutdown in consensus module
          Tests.sleep(1_000);
  
@@ -175,7 +184,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
  
          cluster.startStaticNode(0, false);
          cluster.awaitLeader();
-@@ -2467,7 +2467,7 @@
+@@ -2498,7 +2498,7 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -184,7 +193,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          final AeronCluster client = cluster.connectClient();
          final int logOffset = 288; // NewLeadershipTermEvent + SessionOpenEvent
  
-@@ -2551,13 +2551,13 @@
+@@ -2582,13 +2582,13 @@
          systemTestWatcher.cluster(cluster);
  
          TestNode leader = cluster.awaitLeader();
@@ -202,7 +211,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          cluster.connectClient();
-@@ -2613,15 +2613,15 @@
+@@ -2644,15 +2644,15 @@
          cluster.awaitServicesMessageCount(messageCount);
          assertThat(
              "unexpected election on leader",
@@ -221,7 +230,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
              equalTo(1L /* node restarted */));
      }
  
-@@ -2633,7 +2633,7 @@
+@@ -2664,7 +2664,7 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -230,7 +239,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          try (Aeron aeron = Aeron.connect(new Aeron.Context()
              .aeronDirectoryName(leaderContext.aeronDirectoryName())))
          {
-@@ -3207,7 +3207,7 @@
+@@ -3238,7 +3238,7 @@
  
          final TestMediaDriver clientDriver = cluster.startClientMediaDriver();
  
@@ -239,7 +248,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          final AtomicInteger availableImageCount = new AtomicInteger();
          final AtomicInteger unAvailableImageCount = new AtomicInteger();
          final ChannelUri ingressChannel = ChannelUri.parse(leaderConsensusModule.ingressChannel());
-@@ -3248,7 +3248,7 @@
+@@ -3279,7 +3279,7 @@
          systemTestWatcher.cluster(cluster);
  
          final TestNode leader = cluster.awaitLeader();
@@ -248,7 +257,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          final CountersReader leaderCounters = leaderContext.aeron().countersReader();
  
          final TestMediaDriver clientDriver = cluster.startClientMediaDriver();
-@@ -3309,16 +3309,16 @@
+@@ -3340,16 +3340,16 @@
  
          cluster.takeSnapshot(leader);
  
@@ -269,7 +278,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
      }
  
-@@ -3355,8 +3355,8 @@
+@@ -3386,8 +3386,8 @@
          for (int i = 0; i < cluster.memberCount(); i++)
          {
              final TestNode node = cluster.node(i);
@@ -280,7 +289,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          cluster.stopAllNodes();
-@@ -3396,8 +3396,8 @@
+@@ -3427,8 +3427,8 @@
          for (int i = 0; i < cluster.memberCount(); i++)
          {
              final TestNode node = cluster.node(i);
@@ -291,7 +300,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          cluster.stopAllNodes();
-@@ -3429,7 +3429,7 @@
+@@ -3460,7 +3460,7 @@
          TestNode fastFollower = followers.get(0);
          final TestNode slowFollower = followers.get(1);
          final ClusterMember[] clusterMembers =
@@ -300,7 +309,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
  
          cluster.connectClient();
  
-@@ -3437,7 +3437,7 @@
+@@ -3468,7 +3468,7 @@
          final long slowFollowerAppendPosition = slowFollower.appendPosition();
  
          final StreamIdLossGenerator slowFollowerLossGenerator = lossGenerators.get(slowFollower.memberId());
@@ -309,7 +318,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
  
          sentMessages += cluster.sendMessages(200);
          cluster.awaitResponseMessageCount(sentMessages);
-@@ -3454,7 +3454,7 @@
+@@ -3485,7 +3485,7 @@
          final long leaderAppendPosition = awaitLeaderLogRecording(cluster, leader, sentMessages);
          assertEquals(quorumPosition, leader.commitPosition(), "commit-pos cannot go backwards");
  
@@ -318,7 +327,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          final String expectedError = "quorum position went backwards: leaderCommitPosition=" + quorumPosition +
              " quorumPosition=" + slowFollowerAppendPosition;
          final MutableBoolean found = new MutableBoolean(false);
-@@ -3528,7 +3528,7 @@
+@@ -3559,7 +3559,7 @@
          for (int i = 0; i < clusterSize; i++)
          {
              final StreamIdLossGenerator lossGenerator = lossGenerators.get(i);
@@ -327,7 +336,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          }
  
          // wait for the next round of elections to start on all nodes
-@@ -3597,7 +3597,7 @@
+@@ -3628,7 +3628,7 @@
          cluster.waitForError(follower, (s) -> s.contains("failed to start service=0"));
  
          cluster.stopNode(follower);
@@ -336,7 +345,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          assertTrue(ClusterTool.invalidateLatestSnapshot(mock(PrintStream.class), followerClusterDir));
  
          cluster.startStaticNode(follower.index(), false);
-@@ -3697,8 +3697,7 @@
+@@ -3728,8 +3728,7 @@
          cluster.sendAndAwaitMessages(10);
          cluster.takeSnapshot(leader);
          cluster.awaitSnapshotCount(1);
@@ -346,7 +355,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          assertNotNull(firstCMSnapshot);
          assertEquals(0, firstCMSnapshot.termBaseLogPosition);
          assertEquals(leader.commitPosition(), firstCMSnapshot.logPosition);
-@@ -3713,8 +3712,7 @@
+@@ -3744,8 +3743,7 @@
          cluster.takeSnapshot(newLeader);
          cluster.awaitSnapshotCount(newLeader, 2);
  
@@ -356,7 +365,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
          assertNotNull(latestCMSnapshot);
          assertThat(latestCMSnapshot.leadershipTermId, greaterThan(firstCMSnapshot.leadershipTermId));
          assertThat(latestCMSnapshot.termBaseLogPosition, greaterThanOrEqualTo(firstCMSnapshot.logPosition));
-@@ -3877,6 +3875,14 @@
+@@ -3908,6 +3906,14 @@
              ClusterCounters.CLUSTER_ID_LABEL_SUFFIX + clusterId;
      }
  
@@ -371,7 +380,7 @@ diff -ruN orig/aeron-system-tests/src/test/java/io/aeron/cluster/ClusterTest.jav
      static long readSnapshot(final TestNode node)
      {
          final MyConsensusModuleSnapshotListener listener = new MyConsensusModuleSnapshotListener();
-@@ -3915,7 +3921,7 @@
+@@ -3946,7 +3952,7 @@
          final TestNode node, final int serviceId, final BiConsumer<Image, AeronArchive> snapshotReader)
      {
          final long recordingId;

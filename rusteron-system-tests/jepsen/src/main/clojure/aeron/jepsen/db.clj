@@ -14,7 +14,7 @@
 
 (def aeron-version
   "The Aeron the nodes and clients run: run.sh's AERON_VERSION."
-  (System/getProperty "aeron.version" "1.54.2"))
+  (System/getProperty "aeron.version" "1.54.3"))
 
 (def classpath
   (str "/opt/aeron-jepsen/target/classes"

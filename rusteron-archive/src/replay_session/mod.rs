@@ -177,12 +177,12 @@ impl ReplaySession {
 
     /// Stopped by its client, on a channel that does not signal the end of
     /// stream (`eos=false`): the publication closed as at the replay's end,
-    /// not revoked, which would signal it anyway. Java's 1.54 archive revokes
-    /// it (`ReplaySession` aborted), and a revoked image is dropped at once
-    /// wherever its readers are: a cluster follower whose leader stops a
-    /// catch-up replay it still reads loses what its service had not read,
-    /// and the service refuses the next log for good (aeron-io/aeron#2259;
-    /// #2260 closes it).
+    /// not revoked, which would signal it anyway: Java's `ReplaySession`
+    /// aborted, since 1.54.3 (aeron-io/aeron#2260). Revoked, as up to 1.54.2,
+    /// the image is dropped at once wherever its readers are: a cluster
+    /// follower whose leader stops a catch-up replay it still reads loses
+    /// what its service had not read, and the service refuses the next log
+    /// for good (aeron-io/aeron#2259).
     pub fn stop(&mut self) {
         self.state = ReplayState::Inactive { revoke: false };
     }

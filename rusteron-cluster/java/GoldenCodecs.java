@@ -26,14 +26,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Writes, with Aeron 1.54.2's own Java codecs, every message the Rust service
+ * Writes, with Aeron 1.54.3's own Java codecs, every message the Rust service
  * container and consensus module read or write, header included, as hex: one
  * file a message in the directory given. tests/golden.rs and
  * tests/golden_consensus.rs decode each with the Rust codecs, check the values
  * set here, encode them again and compare the bytes.
  *
  * <pre>
- * java -cp aeron-all-1.54.2.jar GoldenCodecs.java tests/fixtures
+ * java -cp aeron-all-1.54.3.jar GoldenCodecs.java tests/fixtures
  * </pre>
  *
  * The values are arbitrary but distinct, so a field read from the wrong

@@ -1,4 +1,4 @@
-//! The segment files a recording is written to, as Aeron Archive 1.54.2
+//! The segment files a recording is written to, as Aeron Archive 1.54.3
 //! writes them (`RecordingWriter.java`, `Catalog.java`):
 //!
 //! - one file a segment, `<recordingId>-<basePosition>.rec`, the full

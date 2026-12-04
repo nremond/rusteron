@@ -14,7 +14,7 @@
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- run.sh sets it from AERON_VERSION. Rust members need the version rusteron's crates follow. -->
-    <aeron.version>1.54.2</aeron.version>
+    <aeron.version>1.54.3</aeron.version>
   </properties>
 
   <repositories>

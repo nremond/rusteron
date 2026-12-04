@@ -162,14 +162,14 @@ fn a_client_connects_as_to_java() {
             20,
             archive_proxy::VERSION,
             RESPONSE_CHANNEL,
-            "name=test version=1.54.2",
+            "name=test version=1.54.3",
         ),
     );
     let (key, label) =
-        archive_counters::control_session(ARCHIVE_ID, FIRST_SESSION, "name=test version=1.54.2", "aeron:ipc", -321);
+        archive_counters::control_session(ARCHIVE_ID, FIRST_SESSION, "name=test version=1.54.3", "aeron:ipc", -321);
     assert_eq!(
         label,
-        "control-session: name=test version=1.54.2 sourceIdentity=aeron:ipc sessionId=-321 - archiveId=42"
+        "control-session: name=test version=1.54.3 sourceIdentity=aeron:ipc sessionId=-321 - archiveId=42"
     );
     assert_eq!(
         shell.actions,

@@ -40,7 +40,7 @@ use crate::codecs::archive::{
 };
 use crate::control_session_adapter::{Code, HEADER_LENGTH, Malformed, SCHEMA_ID, Signal};
 
-/// The protocol version Aeron 1.54.2's client sends.
+/// The protocol version Aeron 1.54.3's client sends.
 pub const VERSION: i32 = 0x01_0C_00;
 
 macro_rules! encode {

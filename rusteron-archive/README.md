@@ -211,7 +211,7 @@ for the builder, listener and failure handling.
 ## Aeron Archive's server in Rust (this fork)
 
 With the `server` feature, this crate is also Aeron Archive's server, ported to
-Rust and wire- and on-disk-compatible with Aeron 1.54.2: the `aeron_archive`
+Rust and wire- and on-disk-compatible with Aeron 1.54.3: the `aeron_archive`
 binary, serving what Aeron Cluster asks of its archive. Its modules follow
 Aeron's `io.aeron.archive` classes; each is a sans-IO state machine (no clock,
 no randomness, no I/O), its I/O on the C client beside it:

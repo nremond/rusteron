@@ -387,7 +387,7 @@ fn a_connect_goes_to_the_first_member_to_connect_and_concludes_on_ok() {
     let request = &fake.offers[0].1;
     let text = String::from_utf8_lossy(request);
     assert!(text.contains(RESPONSE), "{text}");
-    assert!(text.contains("name= version=1.54.2 commit=rusteron-cluster-"), "{text}");
+    assert!(text.contains("name= version=1.54.3 commit=rusteron-cluster-"), "{text}");
     assert_eq!(
         fake.channel(fake.offers[0].0),
         "aeron:udp?term-length=64k|endpoint=host1:9002"

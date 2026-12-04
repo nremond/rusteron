@@ -10,7 +10,7 @@ src/recording_writer.rs, src/replay_session, src/segments.rs, src/testkit.rs),
 the helpers it shares with the cluster (src/logbuffer.rs,
 src/fragment_assembler.rs, src/mark_file.rs, src/distinct_error_log.rs), the
 SBE codecs (src/codecs, generated from schemas/) and their tests re-implement,
-in Rust, parts of Aeron (https://github.com/aeron-io/aeron), version 1.54.2,
+in Rust, parts of Aeron (https://github.com/aeron-io/aeron), version 1.54.3,
 and of Agrona (https://github.com/aeron-io/agrona): Aeron Archive's catalog and
 segment file formats, its protocol, and its server's behaviour, from their
 Java sources:

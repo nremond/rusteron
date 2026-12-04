@@ -1,5 +1,5 @@
 //! What the archive makes of a client's channels, and the counters it
-//! allocates, against Aeron 1.54.2's own code (`java/io/aeron/archive/ConductorFixtures.java`,
+//! allocates, against Aeron 1.54.3's own code (`java/io/aeron/archive/ConductorFixtures.java`,
 //! run by `fixtures.sh`).
 
 use std::fs;
@@ -90,7 +90,7 @@ fn counters_are_keyed_and_labelled_as_by_java() {
             archive_counters::control_session(
                 42,
                 7000,
-                "name=test version=1.54.2 commit=481d4271ad",
+                "name=test version=1.54.3 commit=eb673942a2",
                 "aeron:ipc",
                 -321,
             ),

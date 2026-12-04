@@ -1,5 +1,5 @@
 //! The archive's conductor as a state machine, wire-compatible with Aeron
-//! Archive 1.54.2's `ArchiveConductor` in its SHARED mode (one thread):
+//! Archive 1.54.3's `ArchiveConductor` in its SHARED mode (one thread):
 //! control sessions, the recordings they start, stop, list, replay,
 //! truncate and purge.
 //!
@@ -299,10 +299,11 @@ pub enum Action {
     /// images dropped at once wherever their readers are, as its recording
     /// goes or a client stops it; closed as at the replay's end, its images
     /// left to their readers, when a client stops a replay whose channel
-    /// does not signal the end of stream (`eos=false`). Java's 1.54 archive
-    /// revokes those too, and a cluster follower's catch-up image then goes
-    /// before its service has read it, the service left behind for good
-    /// (aeron-io/aeron#2259; #2260 closes them).
+    /// does not signal the end of stream (`eos=false`), as Java's archive
+    /// does since 1.54.3 (aeron-io/aeron#2260). Up to 1.54.2 it revoked those
+    /// too, and a cluster follower's catch-up image then went before its
+    /// service had read it, the service left behind for good
+    /// (aeron-io/aeron#2259).
     AbortReplay {
         replay_session_id: i64,
         revoke: bool,

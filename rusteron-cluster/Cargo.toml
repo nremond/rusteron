@@ -5,7 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/nremond/rusteron"
 readme = "README.md"
-description = "Aeron Cluster in Rust on Aeron's C client: the consensus module, the clustered service container, the client and the backup, as Aeron's io.aeron.cluster lays them out, wire- and on-disk-compatible with Aeron 1.54.2."
+description = "Aeron Cluster in Rust on Aeron's C client: the consensus module, the clustered service container, the client and the backup, as Aeron's io.aeron.cluster lays them out, wire- and on-disk-compatible with Aeron 1.54.3."
 keywords = ["aeron", "aeron-cluster", "consensus", "low-latency"]
 categories = ["network-programming"]
 

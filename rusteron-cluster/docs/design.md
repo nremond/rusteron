@@ -1,6 +1,6 @@
 # Aeron Cluster in Rust: the service container
 
-Aeron Cluster re-implemented in Rust, in this fork of rusteron, wire- and on-disk-compatible with Java Aeron 1.54.2 (1.53.3 until 2026-11-23, which the dated results below were measured on unless they say otherwise; §10 has the move), as sans-IO state machines driven by a shell on Aeron's C client. This document covers its first piece, the clustered service container (M1), and what it rests on (M0).
+Aeron Cluster re-implemented in Rust, in this fork of rusteron, wire- and on-disk-compatible with Java Aeron 1.54.3 (1.54.2 until 2026-12-04, 1.53.3 until 2026-11-23, which the dated results below were measured on unless they say otherwise; §10 and §11 have the moves), as sans-IO state machines driven by a shell on Aeron's C client. This document covers its first piece, the clustered service container (M1), and what it rests on (M0).
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Aeron is a transport built for latency control, and Aeron Cluster runs Raft-styl
 Three decisions shape it:
 
 - **Sans-IO.** Each piece is a state machine that takes events and time and returns actions: no clock, no randomness, no I/O. A shell drives it on Aeron's C client in production; a simulator can drive it in virtual time. Upstream fixes are re-derived from Java, not ported line by line.
-- **Wire- and on-disk-compatible with Java 1.54.2**, the version rusteron's Aeron submodule pins. Rust and Java pieces interoperate, and Java's `ClusterTool` and `ArchiveTool` read Rust nodes' files.
+- **Wire- and on-disk-compatible with Java 1.54.3**, the version rusteron's Aeron submodule pins. Rust and Java pieces interoperate, and Java's `ClusterTool` and `ArchiveTool` read Rust nodes' files.
 - **One piece at a time, Java as the oracle.** The container first, against Java's consensus module; then the archive under Java's cluster; then the consensus module among Java nodes.
 
 ## 2. The contract
@@ -63,8 +63,8 @@ The container honours Java 1.53.3's `ClusteredServiceAgent`, read from the sourc
 | Choice | Why |
 |---|---|
 | Sans-IO, re-derived from Java | Simulation in virtual time, where consensus defects show that real clusters rarely reach; at the cost of porting each upstream fix by hand. |
-| Wire and on-disk compatibility with 1.54.2 | Each Rust piece is tested inside a Java cluster, and Java's tools work on Rust nodes. 1.54.2 is what rusteron's Aeron C is. |
-| Codecs from sbe-tool 1.42.0, checked in | The SBE version Aeron 1.54.2 generates its own with; checked in so building needs no Java. Its readers check only the buffer's length, so the core checks lengths and variable-length fields before decoding. |
+| Wire and on-disk compatibility with 1.54.3 | Each Rust piece is tested inside a Java cluster, and Java's tools work on Rust nodes. 1.54.3 is what rusteron's Aeron C is. |
+| Codecs from sbe-tool 1.42.0, checked in | The SBE version Aeron 1.54.3 generates its own with; checked in so building needs no Java. Its readers check only the buffer's length, so the core checks lengths and variable-length fields before decoding. |
 | Nothing for the consensus module dropped | Java's `scheduleTimer` returns false under back-pressure and leaves the retry to the service; a service that drops such a timer stops its cluster's clock. Here the queue is retried in order, and a full queue (1,024 messages) holds the log instead, ending the poll at the message that filled it. |
 | `Apply::Retry` | A service fed by a bounded ring (an engine on its own thread) can refuse an entry it cannot take yet, without blocking the container's thread. |
 | Answers offered as their callback returns; a queue per client only for refusals, 4,096 frames in all, 5 s to be taken | Java's service offers from inside its callback; this offers right after, so a refused answer can still be discarded with its entry. A slow client holds the log rather than lose answers, but one that never takes them is dropped and reported, not waited on forever. |
@@ -256,3 +256,21 @@ Aeron C 1.54's fail-fast client (every call refused once a fatal error has close
 The fork's GitHub workflow (Valgrind, the sanitizers, macOS) passes on the port.
 
 §6's measurements were rerun on 1.54.2 (2026-11-24): still at parity. Not rerun: those of `consensus.md`, `client.md` and the archive's design. They went through an application's benchmark, each comparing one of its Java parts with the Rust one, and that application no longer has the Java parts.
+
+## 11. rusteron 0.3.6 and Aeron 1.54.3
+
+On 2026-12-04 the fork took upstream rusteron 0.3.6, its Aeron C at 1.54.3, and Java 1.54.3 became the oracle. The cluster's and the archive's schemas are unchanged, and so are the codecs.
+
+**What Java 1.54.3 changed, already here.** Three of its fixes are behaviours this port had from the start:
+
+- A stopped replay on a channel with `eos=false`, a cluster's catch-up among them, is closed rather than revoked (aeron-io/aeron#2260, for aeron-io/aeron#2259, both from this port).
+- Java's archive no longer takes an empty segment, read from a page-aligned offset, for a torn fragment (aeron-io/aeron#2263, for aeron-io/aeron#2261, reported from this port). Java's recovery fixtures now agree with this archive on that case, and its tests no longer set it apart.
+- A member that voted in a term follows no leader of an older one, canvasses with the term it voted in, and a leader that hears of a newer term steps down (aeron-io/aeron#2212). The Rust election had these rules, and `tests/election.rs` the cases of Java's new `ElectionTest` one.
+
+**Checked on the move.**
+
+- Every Java-written fixture was rewritten with Java 1.54.3: the same bytes but for the version labels, and the recovery case above.
+- **Aeron 1.54.3's own tests**, with Rust modules on every node: `ClusterTest` passes 76 of its 95 cases, the same 19 out of scope; the new one, `shouldRejoinAfterRestartWithVoteInHigherTermThanLeader`, passes (the harness reads the module's directory from its context). `OverlappingElectionsClusterTest` stalls Java's `Election` through bytecode instrumentation, so it runs on Java modules only, where it passes. `RustClientTest` and `StandbySnapshotNoticeTest` pass but the five authentication cases, `ClusterBackupTest` on Rust's backup 23 of 25, and the C archive client's tests 61 of 80, as on 1.54.2.
+- **Interop beside Java 1.54.3**: every scenario on each of the six setups, the backup beside Java's, the archive against Java's client, and the simulator's 1,000 seeds.
+- **Not rerun yet:** Jepsen, Java's members or Rust's (`rusteron-system-tests/jepsen`). Its findings are 1.54.2's.
+

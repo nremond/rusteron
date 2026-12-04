@@ -1,5 +1,5 @@
 //! Aeron Cluster in Rust, as Aeron's `io.aeron.cluster` package lays it out,
-//! wire- and on-disk-compatible with Aeron 1.54.2, on Aeron's C client.
+//! wire- and on-disk-compatible with Aeron 1.54.3, on Aeron's C client.
 //!
 //! Each component is a sans-IO state machine (no clock, no randomness, no
 //! I/O), named after the Java class it follows, and a shell that drives it on

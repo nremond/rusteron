@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "System tests of rusteron's Aeron Archive and Aeron Cluster, as Aeron's aeron-system-tests: against Java Aeron 1.54.2 on the same log, under Jepsen, and in a deterministic simulator."
+description = "System tests of rusteron's Aeron Archive and Aeron Cluster, as Aeron's aeron-system-tests: against Java Aeron 1.54.3 on the same log, under Jepsen, and in a deterministic simulator."
 
 [features]
 static = ["rusteron-cluster/static", "rusteron-archive/static"]

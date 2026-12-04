@@ -1,5 +1,5 @@
 //! The counters an archive allocates, their keys and labels as Aeron Archive
-//! 1.54.2 writes them (`ArchiveCounters`, `RecordingPos`,
+//! 1.54.3 writes them (`ArchiveCounters`, `RecordingPos`,
 //! `ControlSessionCounter`): clusters find a recording's position by its
 //! key, operators read the rest with `AeronStat`.
 
@@ -36,8 +36,8 @@ pub const ARCHIVE_REPLAY_SESSION_COUNT_TYPE_ID: i32 = 112;
 pub const ARCHIVE_CONTROL_SESSION_TYPE_ID: i32 = 113;
 
 /// The version an archive's errors counter names.
-pub const ARCHIVE_VERSION: &str = "1.54.2";
-pub const ARCHIVE_GIT_SHA: &str = "481d4271ad";
+pub const ARCHIVE_VERSION: &str = "1.54.3";
+pub const ARCHIVE_GIT_SHA: &str = "eb673942a2";
 
 const ARCHIVE_ID_LABEL_SUFFIX: &str = " - archiveId=";
 /// Aeron's longest key and label.

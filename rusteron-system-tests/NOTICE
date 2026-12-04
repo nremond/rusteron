@@ -1,7 +1,7 @@
 rusteron-system-tests
 
 These tests re-implement, in Rust, parts of Aeron Cluster
-(https://github.com/aeron-io/aeron), version 1.54.2, to check rusteron against
+(https://github.com/aeron-io/aeron), version 1.54.3, to check rusteron against
 it: the simulator's consensus module behaviour and its test services follow
 Aeron's Java sources:
 

@@ -1,6 +1,6 @@
 # Jepsen tests of Aeron Cluster
 
-Jepsen tests of three-member clusters running Elle's list-append workload, under random faults or staged scenarios. A member is either Java Aeron 1.54.2 or rusteron's Rust consensus module.
+Jepsen tests of three-member clusters running Elle's list-append workload, under random faults or staged scenarios. A member is either Java Aeron 1.54.3 or rusteron's Rust consensus module.
 - **Java** (`--impl java`): media driver, archive and consensus module in the member's JVM.
 - **Rust** (`--impl rust`): rusteron's C media driver, Rust archive and Rust consensus module, beside the JVM.
 
@@ -19,7 +19,7 @@ Either way, the service is Java's container, running `ListAppendService`. Client
 - **Nodes** are Docker containers n1..n3 (`scripts/cluster.sh`), at 10.77.0.11 onwards, on a bridge network whose host side, 10.77.0.1, is where Jepsen and its clients run.
 - **Their image is empty.** The host's `/usr` and `/etc` are mounted read-only, so a node runs the host's JDK and tools (`iptables`, `pkill`) and nothing is pulled or installed. The suite, the Maven repository and rusteron's `target/` are mounted read-only too. Each node's data is a tmpfs at `/data`.
 - **Commands** reach the nodes through `docker exec` (`docker.clj`), not SSH.
-- **Builds.** The Java side and the classpath come from Maven (`pom.xml`): Jepsen 0.3.14, and the Aeron that `AERON_VERSION` names, 1.54.2 by default. Java members run any version Maven has. Rust members need 1.54.2, the version rusteron's crates follow, and rusteron's debug `media_driver`, `aeron_archive` and `consensus_module`, built with `--features static` (`cargo build --features static -p rusteron-driver -p rusteron-archive -p rusteron-cluster --bins`).
+- **Builds.** The Java side and the classpath come from Maven (`pom.xml`): Jepsen 0.3.14, and the Aeron that `AERON_VERSION` names, 1.54.3 by default. Java members run any version Maven has. Rust members need 1.54.3, the version rusteron's crates follow, and rusteron's debug `media_driver`, `aeron_archive` and `consensus_module`, built with `--features static` (`cargo build --features static -p rusteron-driver -p rusteron-archive -p rusteron-cluster --bins`).
 - **Requirements:** Docker, Maven and a JDK of 21 or later on the host.
 
 ## What it checks
@@ -60,7 +60,7 @@ The same runs on 1.54.2: Java members once per scenario, Rust members twice. The
 
 Elle's `:append` check passes in every run. Where Java fails, nothing succeeds after the heal, so no read can show the loss; `:truncation`, `:liveness` and `:rejoined` are the checks that catch it.
 
-aeron-io/aeron#2212, Java's fix for these losses, was merged on 2026-11-11, after 1.54.2: no release has it yet.
+aeron-io/aeron#2212, Java's fix for these losses, was merged on 2026-11-11, after 1.54.2, and released in 1.54.3.
 
 ## Findings on Aeron 1.53.3 (2026-10-29)
 

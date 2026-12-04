@@ -11,7 +11,7 @@ minimal abstraction, optimised for production use in latency-sensitive environme
 and manages resource ownership and callback lifetimes.
 
 > **This fork's `cluster` branch** adds Aeron Cluster and the Aeron Archive server in Rust,
-> wire- and on-disk-compatible with Aeron 1.54.2. They are not part of upstream rusteron: see
+> wire- and on-disk-compatible with Aeron 1.54.3. They are not part of upstream rusteron: see
 > [Aeron Cluster in Rust](#aeron-cluster-in-rust).
 > [![CI (cluster)](https://github.com/nremond/rusteron/actions/workflows/ci.yml/badge.svg?branch=cluster)](https://github.com/nremond/rusteron/actions/workflows/ci.yml?query=branch%3Acluster)
 
@@ -52,7 +52,7 @@ need a separate `rusteron-client` dependency.
 
 ## Aeron Cluster in Rust
 
-This fork re-implements Aeron Cluster in Rust on Aeron's C client, with Java Aeron 1.54.2 as the
+This fork re-implements Aeron Cluster in Rust on Aeron's C client, with Java Aeron 1.54.3 as the
 oracle: the clustered service container, the consensus module, the cluster client and backup, and
 the Aeron Archive server a cluster records to. Unlike the wrappers above, these parts rewrite
 Aeron's logic rather than bind to it. Rust and Java nodes can run in one cluster, on the same log,
@@ -70,9 +70,9 @@ The crates follow Aeron's modules, and inside them a module per Java class, name
 | `aeron-system-tests` | [rusteron-system-tests](rusteron-system-tests/README.md): scenarios beside Java's nodes, Jepsen, a deterministic simulator (not published) |
 | `aeron-samples` | [rusteron-samples](rusteron-samples/README.md) |
 
-**Tested against Java 1.54.2:**
+**Tested against Java 1.54.3:**
 
-- Aeron's own tests, with Rust consensus modules on every node: `ClusterTest` passes 75 of its 94
+- Aeron's own tests, with Rust consensus modules on every node: `ClusterTest` passes 76 of its 95
   cases, `ClusterBackupTest` 23 of 25 on the Rust backup, and `RustClientTest` and
   `StandbySnapshotNoticeTest` every case but five. Each case left needs something out of scope,
   below.
@@ -83,9 +83,14 @@ The crates follow Aeron's modules, and inside them a module per Java class, name
   same output and exit status from both for each command that reads, and for suspend, resume and
   a snapshot asked of a follower.
 - The simulator: 20,000 seeds with faults and 5,000 with held links.
-- Jepsen with Elle, on three members: Rust members are valid under random partitions, kills and
+- Jepsen with Elle, on three members, run on 1.54.2 and not yet on 1.54.3: Rust members are valid under random partitions, kills and
   pauses, and in two staged election scenarios where Java 1.54.2 members cut committed entries or
-  stop serving ([rusteron-system-tests/jepsen](rusteron-system-tests/jepsen/README.md)).
+  stop serving ([rusteron-system-tests/jepsen](rusteron-system-tests/jepsen/README.md)). Java's
+  fix for those, aeron-io/aeron#2212, is in 1.54.3.
+- Two behaviours this port reported upstream are Java's own since 1.54.3: a stopped catch-up
+  replay is closed rather than revoked ([aeron-io/aeron#2259](https://github.com/aeron-io/aeron/issues/2259)),
+  and the archive starts over a recording with no frame after a page-aligned start
+  ([aeron-io/aeron#2261](https://github.com/aeron-io/aeron/issues/2261)).
 - Measured beside Java's on one machine, the Rust service container applies a message in 1.0 to
   1.3 µs at the median and 2.0 to 2.7 µs at p99 from 1,000 to 100,000 messages a second, as
   Java's does, and answers a client in a 9 to 10 µs round trip
@@ -107,10 +112,6 @@ default, IPC ingress, recording-log validation, and the archive requests a clust
 - **Mark-file locks.** Each Rust component also holds a lock on a `.lck` file beside its mark file,
   so a killed one is proven gone and restarts at once rather than after the 10 s liveness timeout.
   The mark files themselves are Java's.
-- **Two behaviours on purpose**, each reported upstream: a stopped catch-up replay is closed rather
-  than revoked ([aeron-io/aeron#2259](https://github.com/aeron-io/aeron/issues/2259)), and the
-  archive starts over a recording with no frame after a page-aligned start
-  ([aeron-io/aeron#2261](https://github.com/aeron-io/aeron/issues/2261)).
 - **Where a class lives.** ChannelUri, the frame arithmetic, the fragment assembler and Agrona's
   mark file and error log are in `rusteron-archive`, not a client crate: it carries the C client's
   whole API, and the cluster links it alone.

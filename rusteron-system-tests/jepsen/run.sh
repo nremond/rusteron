@@ -5,12 +5,12 @@
 #   ./run.sh --scenario stale-leader --election-timeout-ms 3000 --time-limit 90
 #   ./run.sh --scenario random --time-limit 300
 #
-# AERON_VERSION is the aeron-all the nodes and clients run (default 1.54.2). Rust members
-# (--impl rust) need the version rusteron's crates follow, 1.54.2; Java members take any.
+# AERON_VERSION is the aeron-all the nodes and clients run (default 1.54.3). Rust members
+# (--impl rust) need the version rusteron's crates follow, 1.54.3; Java members take any.
 # Results go to store/ (./run.sh serve shows them on port 8080).
 set -euo pipefail
 cd "$(dirname "$0")"
-AERON_VERSION=${AERON_VERSION:-1.54.2}
+AERON_VERSION=${AERON_VERSION:-1.54.3}
 mvn -q -B compile dependency:build-classpath -Daeron.version="$AERON_VERSION" -Dmdep.outputFile=classpath.txt 2>&1 |
   grep -v '^WARNING' || true
 NODES=${NODES:-3}

@@ -1,6 +1,6 @@
 # Aeron Cluster in Rust: the consensus module
 
-The third milestone of Aeron Cluster in Rust (see `design.md` for the service container and `rusteron-archive/docs/server.md` for the archive): the consensus module, wire- and on-disk-compatible with Java Aeron 1.54.2 (1.53.3 until 2026-11-23), as a sans-IO state machine driven by a shell on Aeron's C client. Where Java's election can lose committed entries, the module follows Raft's rules instead.
+The third milestone of Aeron Cluster in Rust (see `design.md` for the service container and `rusteron-archive/docs/server.md` for the archive): the consensus module, wire- and on-disk-compatible with Java Aeron 1.54.3 (1.54.2 until 2026-12-04, 1.53.3 until 2026-11-23), as a sans-IO state machine driven by a shell on Aeron's C client. Where Java's election can lose committed entries, the module follows Raft's rules instead.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ The consensus module is the last Java piece of a node: with it in Rust, a node c
 
 ## 2. The contract
 
-- **The wire.** Every consensus, ingress, egress, service and archive message as Java 1.54.2 encodes it (cluster schema 18); a Rust module joins a cluster of Java modules, as leader or follower, and Java clients and services see no difference.
+- **The wire.** Every consensus, ingress, egress, service and archive message as Java 1.54.3 encodes it (cluster schema 18); a Rust module joins a cluster of Java modules, as leader or follower, and Java clients and services see no difference.
 - **The disk.** `recording.log`, `node-state.dat`, `cluster-mark.dat` and the counters 200–241 as Java writes them: ClusterTool reads a Rust node's files. The mark file's error log gives each entry Java's category, WARN for what Java records as a `ClusterEvent`, since Aeron's tests and tools filter on it.
 - **The behaviour.** Java's, step for step (the election's 18 states, recovery, catch-up, the commit rule, sessions, timers, snapshots, termination), except where it loses committed entries or leaves a member out for good (§4).
 
@@ -115,7 +115,7 @@ Where Java's code would loop or throw, the module does neither:
 
 ## 6. Measurements
 
-Measured on Java 1.53.3 and not rerun on 1.54.2: the application's benchmark they went through no longer has the Java parts compared (`design.md` §10).
+Measured on Java 1.53.3 and not rerun on 1.54.2 or 1.54.3: the application's benchmark they went through no longer has the Java parts compared (`design.md` §10).
 
 An application's commits on a 16-core Linux workstation: three nodes on one machine, each with the application's Rust engine as its service, rusteron's archives and a Java media driver, busy-spinning. Java's consensus module and the Rust one, three rounds interleaved; commands a second and median latency, offer to answer:
 

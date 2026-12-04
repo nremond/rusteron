@@ -44,7 +44,7 @@ import static io.aeron.cluster.ConsensusModule.Configuration.SERVICE_ID;
 
 /**
  * Writes the fixtures of rusteron-cluster's consensus module file tests
- * with Aeron 1.54.2's own code: {@code RecordingLog.ensureCoherent} and
+ * with Aeron 1.54.3's own code: {@code RecordingLog.ensureCoherent} and
  * {@code removeEntry} are package-private, hence this package.
  *
  * <ul>
@@ -64,8 +64,8 @@ import static io.aeron.cluster.ConsensusModule.Configuration.SERVICE_ID;
  * </ul>
  *
  * <pre>
- * javac -cp aeron-all-1.54.2.jar -d out java/io/aeron/cluster/ConsensusFixtures.java
- * java -cp out:aeron-all-1.54.2.jar io.aeron.cluster.ConsensusFixtures tests/fixtures
+ * javac -cp aeron-all-1.54.3.jar -d out java/io/aeron/cluster/ConsensusFixtures.java
+ * java -cp out:aeron-all-1.54.3.jar io.aeron.cluster.ConsensusFixtures tests/fixtures
  * </pre>
  */
 public final class ConsensusFixtures

@@ -28,7 +28,7 @@ pub mod logbuffer;
 pub mod mark_file;
 
 // Aeron Archive's server in Rust, as Aeron's `io.aeron.archive` package lays it out, wire- and
-// on-disk-compatible with Aeron 1.54.2. Each class is a sans-IO state machine (no clock, no randomness,
+// on-disk-compatible with Aeron 1.54.3. Each class is a sans-IO state machine (no clock, no randomness,
 // no I/O); with the `server` feature, its I/O on Aeron's C client is beside it, and `archive` runs them.
 #[cfg(feature = "server")]
 pub mod archive;
